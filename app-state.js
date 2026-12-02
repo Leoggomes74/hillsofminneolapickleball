@@ -253,7 +253,7 @@ function blankEvent(typeId) {
 function blankForm() {
   var f = {
     mode: "new", id: null, name: "", director: "", directorId: "", fee: "",
-    regActive: true, requireTeamName: true,
+    regActive: true, requireTeamName: true, waiverOn: true, waiverText: WAIVER_DEFAULT,
     courtCount: 2, courtNames: ["Court 1", "Court 2"],
     date: new Date().toISOString().slice(0, 10), time: "08:00", endDate: "", endTime: "",
     address: "", city: "", state: "", zip: "", phone: "", email: "",
@@ -301,7 +301,7 @@ function openEdit(id) {
     if (!t) return;
     S.form = {
       mode: "edit", id: t.id, name: t.name, director: t.director || "", directorId: t.directorId || "", fee: t.fee || "",
-      regActive: t.regActive !== false, requireTeamName: t.requireTeamName !== false,
+      regActive: t.regActive !== false, requireTeamName: t.requireTeamName !== false, waiverOn: t.waiverOn !== false, waiverText: t.waiverText || WAIVER_DEFAULT,
       courtCount: t.courtCount || 0, courtNames: (TModel.courtsOf(t) || []).slice(),
       date: t.date || "", time: t.time || "", endDate: t.endDate || "", endTime: t.endTime || "",
       address: t.address || "", city: t.city || "", state: t.state || "", zip: t.zip || "", phone: t.phone || "", email: t.email || "", scorePin: t.scorePin || "",
@@ -383,6 +383,7 @@ function submitForm() {
     address: String(f.address || "").trim(), city: String(f.city || "").trim(), state: String(f.state || "").trim().toUpperCase(), zip: String(f.zip || "").trim(), phone: String(f.phone || "").trim(), email: String(f.email || "").trim(),
     scorePin: f.scorePinTouched ? String(f.scorePin || "").trim() : undefined,
     regActive: f.regActive !== false, requireTeamName: f.requireTeamName !== false,
+    waiverOn: f.waiverOn !== false, waiverText: String(f.waiverText || "").trim() === WAIVER_DEFAULT.trim() ? "" : String(f.waiverText || "").trim(),
     courtCount: parseInt(f.courtCount, 10) || 0,
     courtNames: (f.courtNames || []).map(function (n) { return String(n || "").trim(); }),
     events: f.events.map(function (e) {
@@ -784,7 +785,7 @@ document.addEventListener("click", function (e) {
     S.regBusy = true; render();
     post({ action: "register", tournamentId: tr.id, eventId: er.id, team: team, p1: p1, p2: p2 }).then(function (d) {
       S.regBusy = false;
-      if (d) { S.reg = { team: "", p1: "", p2: "" }; toast("You\u2019re in \u2014 see you on court", 2600); }
+      if (d) { S.reg = { team: "", p1: "", p2: "" }; if (waiverOn(tour())) { wvOpen(p1, sng ? "" : p2); toast("You\u2019re in \u2014 now sign the waiver", 2600); } else toast("You\u2019re in \u2014 see you on court", 2600); }
       else render();
     });
     return;
@@ -905,9 +906,15 @@ document.addEventListener("click", function (e) {
   stepScore(+p[0], p[1] === "a" ? "a" : "b", +p[2]);
 });
 
+(function () {
+  var m = /[?&]waiver=([^&]+)/.exec(location.search);
+  if (!m) return;
+  S.tourId = decodeURIComponent(m[1]); S.screen = "waiver"; S.wvFrom = { screen: "event", tab: "teams" }; S.wv = wvBlank();
+  var tw = tour(); S.evId = tw && tw.events && tw.events[0] ? tw.events[0].id : null;
+})();
 render();
 if (CLOUD) {
-  load(true);
+  load(true).then(function () { var tw = tour(); if (tw && !S.evId && tw.events && tw.events[0]) { S.evId = tw.events[0].id; render(); } });
   setInterval(function () {
     var ae = document.activeElement;
     var typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
