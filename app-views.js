@@ -109,6 +109,7 @@ function viewHome() {
 function menu(t) {
   var items = [];
   items.push(['edit', 'Edit setup & events']);
+  items.push(['divlist', 'Teams & players by division']);
   items.push(['invite', 'Invitation image']);
   items.push(['duplicate', 'Duplicate']);
   if (S.db.defaultId !== t.id) items.push(['default', 'Open by default']);
@@ -591,18 +592,18 @@ function viewRoster() {
   if (!t) return viewHome();
   var cur = ev(), all = S.rosAll !== false, evs = evsOf(t);
   var list = all ? evs : evs.filter(function (x) { return cur && x.id === cur.id; });
-  var scope = all ? "All events" : typeName(cur && cur.eventTypeId);
+  var scope = all ? "All divisions" : typeName(cur && cur.eventTypeId);
   var total = 0;
   list.forEach(function (x) { total += (x.teams || []).length; });
 
-  var h = '<div class="hd noprint"><button class="back" data-act="backteams">‹</button>' +
-    '<div class="hdmain"><h1>Entry list</h1><div class="sub">' + esc(scope) + '</div></div></div>';
-  h += '<div class="fnote top noprint">Every entry with its players, grouped by event and pool. Print it for the registration desk.</div>';
+  var h = '<div class="hd noprint"><button class="back" data-act="backroster">‹</button>' +
+    '<div class="hdmain"><h1>Teams by division</h1><div class="sub">' + esc(scope) + '</div></div></div>';
+  h += '<div class="fnote top noprint">Every team and its players, grouped by division and pool. Print it for the registration desk.</div>';
   if (evs.length > 1) {
-    h += '<div class="gfilter noprint"><button class="gfb' + (all ? ' on' : '') + '" data-act="rosall" data-val="1">All events</button>' +
+    h += '<div class="gfilter noprint"><button class="gfb' + (all ? ' on' : '') + '" data-act="rosall" data-val="1">All divisions</button>' +
       '<button class="gfb' + (all ? '' : ' on') + '" data-act="rosall" data-val="0">' + esc(typeName(cur && cur.eventTypeId)) + ' only</button></div>';
   }
-  h += '<div class="facts noprint"><button class="fbtn ghost" data-act="backteams">Back</button><button class="fbtn" data-act="doprint">Print</button></div>';
+  h += '<div class="facts noprint"><button class="fbtn ghost" data-act="backroster">Back</button><button class="fbtn" data-act="doprint">Print</button></div>';
 
   h += '<div class="psheet"><div class="phead"><div><div class="pt">' + esc(t.name) + '</div>' +
     '<div class="ps">' + esc(when(t)) + (t.director ? ' · TD: ' + esc(t.director) : '') + '</div></div>' +

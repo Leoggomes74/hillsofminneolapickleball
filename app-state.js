@@ -564,7 +564,9 @@ document.addEventListener("click", function (e) {
     var td = tour(), ed = ev(); if (!td || !ed) return;
     return needPin(function () { post({ action: "removeWait", tournamentId: td.id, eventId: ed.id, id: val }, "Removed from waitlist"); });
   }
-  if (act === "openroster") { S.screen = "roster"; S.menu = null; window.scrollTo(0, 0); return render(); }
+  if (act === "divlist") { S.tourId = val; S.rosAll = true; S.rosFrom = "home"; S.screen = "roster"; S.menu = null; window.scrollTo(0, 0); return render(); }
+  if (act === "backroster") { var rf = S.rosFrom; S.rosFrom = null; S.screen = rf === "home" ? "home" : "event"; if (rf !== "home") S.tab = "teams"; window.scrollTo(0, 0); return render(); }
+  if (act === "openroster") { S.rosFrom = null; S.screen = "roster"; S.menu = null; window.scrollTo(0, 0); return render(); }
   if (act === "openhelp") { S.helpBack = { screen: S.screen, tab: S.tab }; S.screen = "help"; S.menu = null; window.scrollTo(0, 0); return render(); }
   if (act === "backhelp") { var hb = S.helpBack || { screen: "home" }; S.screen = hb.screen; if (hb.tab) S.tab = hb.tab; S.helpBack = null; window.scrollTo(0, 0); return render(); }
   if (act === "backteams") { S.screen = "event"; S.tab = "teams"; window.scrollTo(0, 0); return render(); }
