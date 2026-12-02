@@ -451,7 +451,7 @@ function viewEvent() {
       return '<button class="evchip' + (x.id === e.id ? ' on' : '') + '" data-act="pickev" data-val="' + x.id + '">' +
         esc(typeName(x.eventTypeId)) + '<i>' + esc(shortWhen(x)) + '</i></button>';
     }).join('') + '</div>';
-  } else {
+  } else if (evs.length < 2) {
     h += '<div class="snap">' + esc(typeName(e.eventTypeId)) + ' · ' + esc(when(e)) + '</div>';
   }
 
