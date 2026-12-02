@@ -110,6 +110,7 @@ function menu(t) {
   var items = [];
   items.push(['edit', 'Edit setup & events']);
   items.push(['divlist', 'Teams & players by division']);
+  if (waiverOn(t)) items.push(['wvrecords', 'Waiver records']);
   items.push(['invite', 'Invitation image']);
   items.push(['duplicate', 'Duplicate']);
   if (S.db.defaultId !== t.id) items.push(['default', 'Open by default']);
@@ -221,6 +222,12 @@ function viewForm() {
       '<div class="fnote">' + (f.requireTeamName
         ? 'Entrants pick a team/entry name plus their player name(s).'
         : 'Entrants enter only player name(s); their entry is listed by player name everywhere in the app.') + ' Applies to every event in this tournament.</div></div>';
+    h += '<div class="fsec"><label>Player waiver</label>' +
+      '<button type="button" class="regtoggle ' + (f.waiverOn ? 'on' : 'off') + '" data-act="togglewaiver">' +
+      (f.waiverOn ? '● Required — every player signs' : '○ Not required') + '</button>' +
+      '<div class="fnote">' + (f.waiverOn ? 'Players sign online right after registering (partners sign separately), or from the Teams tab. Directors see who is missing under Waiver records.' : 'No waiver is collected for this tournament.') + '</div></div>';
+    if (f.waiverOn) h += '<div class="fsec"><label>Waiver text</label><textarea data-field="waiverText" rows="12" maxlength="12000" style="min-height:240px;font-size:13px;line-height:1.45">' + esc(f.waiverText || '') + '</textarea>' +
+      '<div class="fnote">Pre-filled with a standard pickleball tournament waiver. {tournament}, {organizer} and {venue} fill in automatically. Have it reviewed for your state before use. <button type="button" class="linkbtn" data-act="waiverreset">Restore standard text</button></div></div>';
     h += '<div class="fsec"><label>Results passcode</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-field="scorePin" value="' + esc(f.scorePin || '') + '" maxlength="4" placeholder="4 digits, e.g. 2610">' +
       '<div class="fnote">Give this to scorekeepers. It only enters and clears game results for this tournament \u2014 no setup, registration or other changes. Leave blank to allow only the organizer passcode.</div></div>';
     h += '<div class="fsec"><label>Address</label><input type="text" data-field="address" value="' + esc(f.address) + '" maxlength="120" placeholder="Venue name and street"></div>';
@@ -627,7 +634,7 @@ function viewRoster() {
         k++;
         h += '<div class="rrow"><div class="rn">' + k + '</div>' +
           '<div class="rt">' + esc(q.name) + '</div>' +
-          '<div class="rp">' + esc(players(q.players) || '—') + '</div>' +
+          '<div class="rp">' + (q.players && q.players.length ? wvNames(t, q.players) : '—') + '</div>' +
           '<div class="rc">Paid ____</div></div>';
       });
     }
@@ -1114,6 +1121,7 @@ function tabTeams(t, e, v) {
   var open = e.regOpen !== false && !t.locked && t.regActive !== false && (!cap || n < cap);
   var h = '<div class="bar"><h2>' + (single ? 'Players' : 'Teams') + '</h2><div class="meta">' + n + (cap ? ' of ' + cap : '') + (e.format === "mixer" ? ' · individual' : ' · ' + e.poolCount + (e.format === "elim" ? ' bracket' : ' pool') + (e.poolCount > 1 ? 's' : '')) + '</div></div>';
   if (t.regActive === false) h += '<div class="empty small">Registration is currently closed for this tournament.</div>';
+  h += wvBar(t);
 
   if (open) {
     h += '<div class="regbox"><div class="regh">Register for ' + esc(typeName(e.eventTypeId)) + '</div>' +
@@ -1146,7 +1154,7 @@ function tabTeams(t, e, v) {
     (v.mix ? v.mix.table : []).forEach(function (r) { recOf[r.player] = r; });
     (e.teams || []).forEach(function (x, i) {
       var pn = (x.players || [])[0] || x.name, r = recOf[pn];
-      h += '<div class="team"><div><div class="n">' + esc(pn) + '</div>' + (r && r.g ? '<div class="p">' + r.g + ' played · ' + r.pf + '\u2013' + r.pa + ' points</div>' : '') + '</div>' +
+      h += '<div class="team"><div><div class="n">' + wvNames(t, [pn]) + '</div>' + (r && r.g ? '<div class="p">' + r.g + ' played · ' + r.pf + '\u2013' + r.pa + ' points</div>' : '') + '</div>' +
         '<div class="r">' + (r && r.g ? r.rec : '') + '</div>' +
         (t.locked ? '' : '<button class="tedit" data-act="editteam" data-val="' + i + '">Edit</button>') + '</div>';
     });
@@ -1157,7 +1165,7 @@ function tabTeams(t, e, v) {
       if (!inB.length) continue;
       if (pcB > 1) h += '<div class="lbl" style="color:var(--green)">Bracket ' + TModel.POOL_LETTERS[bi] + '</div>';
       inB.forEach(function (x) {
-        h += '<div class="team"><div><div class="n">' + esc(x.name) + '</div><div class="p">' + esc(players(x.players)) + '</div></div>' +
+        h += '<div class="team"><div><div class="n">' + esc(x.name) + '</div><div class="p">' + wvNames(t, x.players) + '</div></div>' +
           '<div class="r"></div>' +
           (t.locked ? '' : '<button class="tedit" data-act="editteam" data-val="' + idxOf[x.name] + '">Edit</button>') + '</div>';
       });
@@ -1166,7 +1174,7 @@ function tabTeams(t, e, v) {
     v.tables.forEach(function (rows, pi) {
       if (v.tables.length > 1) h += '<div class="lbl" style="color:var(--green)">Group ' + L(pi) + '</div>';
       rows.forEach(function (r) {
-        h += '<div class="team"><div><div class="n">' + esc(r.team) + '</div><div class="p">' + esc(players(r.players)) + '</div></div>' +
+        h += '<div class="team"><div><div class="n">' + esc(r.team) + '</div><div class="p">' + wvNames(t, r.players) + '</div></div>' +
           '<div class="r">' + r.rec + '</div>' +
           (t.locked ? '' : '<button class="tedit" data-act="editteam" data-val="' + idxOf[r.team] + '">Edit</button>') + '</div>';
       });
@@ -1488,6 +1496,8 @@ function render() {
   if (S.screen === "home") h = viewHome();
   else if (S.screen === "print") h = viewPrint();
   else if (S.screen === "roster") h = viewRoster();
+  else if (S.screen === "waiver") h = viewWaiver();
+  else if (S.screen === "waivers") h = viewWaivers();
   else if (S.screen === "help") h = viewHelp();
   else if (S.screen === "invite") h = viewInvite();
   else if (S.screen === "types") h = viewTypes();
