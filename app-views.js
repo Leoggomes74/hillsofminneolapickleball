@@ -446,7 +446,10 @@ function viewEvent() {
   h += '<div class="hd"><button class="back" data-act="home">‹</button><div class="hdmain"><h1>' + esc(t.name) + '</h1><div class="sub">' + sub + '</div></div>' +
     '<div class="tools">' + '<button class="ihelp" data-act="openhelp" aria-label="Help">?</button>' + syncChip() + '</div></div>';
 
-  if (evs.length > 1 && S.tab !== "now") {
+  var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1 };
+  if (evs.length > 1 && DD[S.tab] && S.tab !== "sched") {
+    h += divPick(evs, e.id, false);
+  } else if (evs.length > 1 && S.tab !== "now" && !DD[S.tab]) {
     h += '<div class="evbar">' + evs.map(function (x) {
       return '<button class="evchip' + (x.id === e.id ? ' on' : '') + '" data-act="pickev" data-val="' + x.id + '">' +
         esc(typeName(x.eventTypeId)) + '<i>' + esc(shortWhen(x)) + '</i></button>';
@@ -704,6 +707,14 @@ function viewPrint() {
   return h;
 }
 
+// Division dropdown used on Order / Groups / Bracket / Teams.
+function divPick(evs, sel, withAll) {
+  return '<div class="nowf"><label><span>Division</span><select data-divpick="1">' +
+    (withAll ? '<option value="all"' + (sel === "all" ? ' selected' : '') + '>All divisions</option>' : '') +
+    evs.map(function (x) { return '<option value="' + esc(x.id) + '"' + (sel === x.id ? ' selected' : '') + '>' + esc(typeName(x.eventTypeId)) + '</option>'; }).join('') +
+    '</select></label></div>';
+}
+
 // ---- court order (all events, one sequence) --------------------------------
 function tabSched(t, cur, v) {
   var full = TModel.master(t), evs = evsOf(t), all = S.schedAll !== false;
@@ -712,8 +723,7 @@ function tabSched(t, cur, v) {
   var h = '<div class="bar"><h2>Court order</h2><div class="meta">' + played + ' of ' + list.length + ' played</div></div>';
   h += '<div class="fnote top">Every event shares the same courts, so this is the single running order for the whole tournament. Numbers are the tournament-wide court position. Move a match up or down to change the sequence — organizer passcode required.</div>';
   if (evs.length > 1) {
-    h += '<div class="gfilter"><button class="gfb' + (all ? ' on' : '') + '" data-act="schedall" data-val="1">All events</button>' +
-      '<button class="gfb' + (all ? '' : ' on') + '" data-act="schedall" data-val="0">' + esc(typeName(cur.eventTypeId)) + ' only</button></div>';
+    h += divPick(evs, all ? "all" : cur.id, true);
   }
   var q = S.schedQ || "";
   h += '<div class="qfilter"><input type="text" data-field="schedQ" value="' + esc(q) + '" placeholder="Find a team or player…">' +

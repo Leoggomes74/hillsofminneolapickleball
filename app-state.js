@@ -929,3 +929,10 @@ document.addEventListener("change", function (e) {
   if (el.getAttribute("data-nowf") === "div") S.nowDiv = el.value; else S.nowCourt = el.value === "all" ? null : el.value;
   render();
 });
+
+document.addEventListener("change", function (e) {
+  var el = e.target.closest("select[data-divpick]"); if (!el) return;
+  if (el.value === "all") S.schedAll = true;
+  else { S.evId = el.value; S.editing = null; if (S.tab === "sched") S.schedAll = false; }
+  render();
+});
