@@ -473,41 +473,61 @@ function viewEvent() {
 }
 
 function tabNow(t, e, v) {
-  var h = "", crts = {}, pos = {};
-  TModel.master(t).forEach(function (r, i) { if (r.ev.id === e.id) { pos[r.m.id] = i; if (r.courtName) crts[r.m.id] = r.courtName; } });
-  var byPos = function (a, b) { return (pos[a.id] == null ? 1e9 : pos[a.id]) - (pos[b.id] == null ? 1e9 : pos[b.id]); };
-  v = Object.assign({}, v, {
-    live: v.live.slice().sort(byPos),
-    next: v.all.filter(function (m) { return m.status === "upcoming" && m.ready; }).sort(byPos).slice(0, 4),
-    done: v.done.slice().sort(byPos)
+  var h = "", evs = evsOf(t), cn = courtsOf(t);
+  var fd = S.nowDiv || "all", fc = S.nowCourt == null ? "all" : S.nowCourt;
+  if (fd !== "all" && !evs.some(function (x) { return x.id === fd; })) fd = "all";
+  if (fc !== "all" && cn[+fc] == null) fc = "all";
+  var multi = evs.length > 1;
+  var rows = TModel.master(t).filter(function (r) {
+    return (fd === "all" || r.ev.id === fd) && (fc === "all" || r.courtIdx === +fc);
   });
-  var find = function (name) { return (e.teams || []).filter(function (x) { return x.name === name; })[0]; };
-  var pl = function (name) { var x = find(name); return x ? players(x.players) : ""; };
+  var live = rows.filter(function (r) { return r.m.status === "live"; });
+  var next = rows.filter(function (r) { return r.m.status === "upcoming" && r.m.ready; }).slice(0, fc === "all" ? Math.max(4, cn.length) : 3);
+  var done = rows.filter(function (r) { return r.m.status === "done"; });
+  var pl = function (r, name) { var x = (r.ev.teams || []).filter(function (q) { return q.name === name; })[0]; return x ? players(x.players) : ""; };
+  var tm = function (r, name) { var p = pl(r, name); return esc(name) + (p ? '<span class="tmp">' + esc(p) + '</span>' : ''); };
+  var dv = function (r) { return multi && fd === "all" ? esc(typeName(r.ev.eventTypeId)) + ' · ' : ''; };
+  var act = function (r) { return 'data-act="scoreev" data-val="' + esc(r.ev.id) + '|' + esc(r.m.id) + '"'; };
+  if (multi || cn.length > 1) {
+    h += '<div class="nowf">';
+    if (multi) h += '<label><span>Division</span><select data-nowf="div"><option value="all">All divisions</option>' + evs.map(function (x) {
+      return '<option value="' + esc(x.id) + '"' + (fd === x.id ? ' selected' : '') + '>' + esc(typeName(x.eventTypeId)) + '</option>';
+    }).join('') + '</select></label>';
+    if (cn.length > 1) h += '<label><span>Court</span><select data-nowf="court"><option value="all">All courts</option>' + cn.map(function (c, i) {
+      return '<option value="' + i + '"' + (String(fc) === String(i) ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('') + '</select></label>';
+    h += '</div>';
+  }
   if (t.locked) h += '<div class="snap">Scoring locked — results are final</div>';
-  if (!v.live.length) {
-    h += '<div class="note"><div class="k">' + (v.done.length ? "Nothing on court" : "Not started") + '</div><p>' +
-      (t.locked ? "This tournament is finished." : "Tap any match to enter the score as it plays.") + '</p></div>';
+  var filtered = fd !== "all" || fc !== "all";
+  if (!live.length) {
+    h += '<div class="note"><div class="k">' + (done.length ? "Nothing on court" : "Not started") + '</div><p>' +
+      (t.locked ? "This tournament is finished." : filtered && !rows.length ? "No games match this filter." : "Tap any match to enter the score as it plays.") + '</p></div>';
   } else {
     h += '<div class="lbl">On court now</div>';
-    v.live.forEach(function (m) {
-      h += '<div class="live"><div class="top"><span>' + esc(gLabel(m)) + (crts[m.id] ? ' · ' + esc(crts[m.id]) : '') + '</span><span>' + TModel.fmtLabel(m.fmtKey) + '</span></div>' +
-        '<div class="row"><div class="tm">' + esc(m.teamA) + (pl(m.teamA) ? '<span class="tmp">' + esc(pl(m.teamA)) + '</span>' : '') + '</div><div class="sc">' + (m.multi ? m.winsA : m.scoreA) + '</div></div>' +
-        '<div class="row"><div class="tm">' + esc(m.teamB) + (pl(m.teamB) ? '<span class="tmp">' + esc(pl(m.teamB)) + '</span>' : '') + '</div><div class="sc">' + (m.multi ? m.winsB : m.scoreB) + '</div></div>' +
-        (t.locked ? '' : '<button class="act" data-act="score" data-val="' + m.id + '">Update score →</button>') + '</div>';
+    live.forEach(function (r) {
+      var m = r.m;
+      h += '<div class="live"><div class="top"><span>' + dv(r) + esc(gLabel(m)) + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</span><span>' + TModel.fmtLabel(m.fmtKey) + '</span></div>' +
+        '<div class="row"><div class="tm">' + tm(r, m.teamA) + '</div><div class="sc">' + (m.multi ? m.winsA : m.scoreA) + '</div></div>' +
+        '<div class="row"><div class="tm">' + tm(r, m.teamB) + '</div><div class="sc">' + (m.multi ? m.winsB : m.scoreB) + '</div></div>' +
+        (t.locked ? '' : '<button class="act" ' + act(r) + '>Update score →</button>') + '</div>';
     });
   }
-  if (v.next.length) {
+  if (next.length) {
     h += '<div class="lbl rule">Up next</div>';
-    v.next.forEach(function (m) {
-      var tag = t.locked ? 'div' : 'button', att = t.locked ? '' : ' data-act="score" data-val="' + m.id + '"';
-      h += '<' + tag + ' class="next"' + att + '><div><div class="no"><span class="nok">Game</span>#' + m.no + '</div><div class="cd">' + esc(shortStage(m)) + '</div>' + (crts[m.id] ? '<div class="cd crt">' + esc(crts[m.id]) + '</div>' : '') + '</div>' +
-        '<div><div class="t">' + esc(m.teamA) + (pl(m.teamA) ? '<span class="tmp">' + esc(pl(m.teamA)) + '</span>' : '') + '</div><div class="v">vs</div><div class="t">' + esc(m.teamB) + (pl(m.teamB) ? '<span class="tmp">' + esc(pl(m.teamB)) + '</span>' : '') + '</div></div></' + tag + '>';
+    next.forEach(function (r) {
+      var m = r.m, tag = t.locked ? 'div' : 'button', att = t.locked ? '' : ' ' + act(r);
+      h += '<' + tag + ' class="next"' + att + '><div><div class="no"><span class="nok">Game</span>#' + m.no + '</div><div class="cd">' + esc(shortStage(m)) + '</div>' +
+        (multi && fd === "all" ? '<div class="cd">' + esc(typeName(r.ev.eventTypeId)) + '</div>' : '') +
+        (r.courtName ? '<div class="cd crt">' + esc(r.courtName) + '</div>' : '') + '</div>' +
+        '<div><div class="t">' + tm(r, m.teamA) + '</div><div class="v">vs</div><div class="t">' + tm(r, m.teamB) + '</div></div></' + tag + '>';
     });
   }
-  if (v.done.length) {
+  if (done.length) {
     h += '<div class="lbl rule">Latest results</div>';
-    v.done.slice(-3).reverse().forEach(function (m) {
-      h += '<div class="res"><div><div class="k">' + esc(gLabel(m)) + '</div><div class="t">' + esc(m.teamA) + (pl(m.teamA) ? '<span class="tmp">' + esc(pl(m.teamA)) + '</span>' : '') + '</div><div class="t">' + esc(m.teamB) + (pl(m.teamB) ? '<span class="tmp">' + esc(pl(m.teamB)) + '</span>' : '') + '</div></div>' +
+    done.slice(-3).reverse().forEach(function (r) {
+      var m = r.m;
+      h += '<div class="res"><div><div class="k">' + dv(r) + esc(gLabel(m)) + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div><div class="t">' + tm(r, m.teamA) + '</div><div class="t">' + tm(r, m.teamB) + '</div></div>' +
         '<div class="s"><div style="opacity:0">·</div><div>' + (m.multi ? m.winsA : m.scoreA) + '</div><div>' + (m.multi ? m.winsB : m.scoreB) + '</div></div></div>';
     });
   }

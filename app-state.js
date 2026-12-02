@@ -700,6 +700,7 @@ document.addEventListener("click", function (e) {
     return needPin(function () { post({ action: "removeNote", tournamentId: S.tourId, id: val }, "Comment removed"); });
   }
   if (act === "score") return openSheet(val);
+  if (act === "scoreev") { var sp = String(val).indexOf("|"); S.evId = val.slice(0, sp); return openSheet(val.slice(sp + 1)); }
   if (act === "sheetclose") { S.editing = null; return render(); }
   if (act === "save") return saveSheet(val);
   if (act === "clear") return clearMatch();
@@ -922,3 +923,9 @@ if (CLOUD) {
   }, 10000);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") load(true); });
 }
+
+document.addEventListener("change", function (e) {
+  var el = e.target.closest("select[data-nowf]"); if (!el) return;
+  if (el.getAttribute("data-nowf") === "div") S.nowDiv = el.value; else S.nowCourt = el.value === "all" ? null : el.value;
+  render();
+});
