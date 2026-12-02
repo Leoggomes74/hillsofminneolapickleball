@@ -689,7 +689,7 @@ document.addEventListener("click", function (e) {
     if (!who || !text) { toast("Add your name and a comment"); return; }
     var tid = S.tourId;
     S.noteBusy = true; render();
-    post({ action: "note", tournamentId: tid, who: who, text: text }).then(function (d) {
+    post({ action: "note", tournamentId: tid, who: who, text: text, ev: (evsOf(tour()).length > 1 && S.notesAll === false) ? S.evId : "" }).then(function (d) {
       S.noteBusy = false;
       if (d) { S.note = { who: "", text: "" }; toast("Thanks — comment posted"); }
       else render();
@@ -932,7 +932,7 @@ document.addEventListener("change", function (e) {
 
 document.addEventListener("change", function (e) {
   var el = e.target.closest("select[data-divpick]"); if (!el) return;
-  var k = S.tab === "groups" ? "grpAll" : S.tab === "bracket" ? "brkAll" : "schedAll";
+  var k = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", notes: "notesAll", info: "infoAll" }[S.tab] || "schedAll";
   if (el.value === "all") S[k] = true;
   else { S.evId = el.value; S.editing = null; S[k] = false; }
   window.scrollTo(0, 0);

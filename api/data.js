@@ -33,10 +33,13 @@ const APP_URL = process.env.APP_URL || "";
 const escH = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 async function mailDirector(db, tour, note) {
   if (!GMAIL_USER && !RESEND_KEY) return;
+  const nEv = note.ev ? (tour.events || []).find(e => e.id === note.ev) : null;
+  const nType = nEv ? (db.eventTypes || []).find(x => x.id === nEv.eventTypeId) : null;
+  const divName = nType ? nType.name : "";
   const d = (db.directors || []).find(x => x.id === tour.directorId);
   if (!d || !d.email) return;
   const html = '<div style="font-family:system-ui,sans-serif;font-size:15px;color:#123524">' +
-    '<p style="margin:0 0 6px;color:#5b6b60">New comment on <b>' + escH(tour.name) + '</b></p>' +
+    '<p style="margin:0 0 6px;color:#5b6b60">New comment on <b>' + escH(tour.name) + '</b>' + (divName ? ' \u00b7 ' + escH(divName) : '') + '</p>' +
     '<p style="margin:0 0 4px"><b>' + escH(note.who) + '</b></p>' +
     '<p style="margin:0 0 16px;white-space:pre-wrap">' + escH(note.text) + '</p>' +
     (APP_URL ? '<p style="margin:0"><a href="' + escH(APP_URL) + '" style="color:#2f6b45">Open the tournament app</a></p>' : '') + '</div>';
@@ -506,7 +509,9 @@ export default async function (req, res) {
         const text = clean(body.text, 600);
         if (!who || !text) return res.status(400).json({ error: "name and comment required" });
         if (tour.notes.length >= 500) tour.notes.shift();
-        tour.notes.push({ id: "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), who, text, at: Date.now() });
+        const nev = clean(body.ev, 60);
+        const evOk = nev && (tour.events || []).some(e => e.id === nev);
+        tour.notes.push({ id: "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), who, text, at: Date.now(), ...(evOk ? { ev: nev } : {}) });
       }
       const t = await writeDb(db);
       if (a === "note") await mailDirector(db, tour, tour.notes[tour.notes.length - 1]);

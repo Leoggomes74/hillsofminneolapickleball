@@ -437,7 +437,8 @@ function viewEvent() {
   }
   var v = TModel.build(e), h = "";
   var single = evSingle(e);
-  var allMode = evs.length > 1 && ((S.tab === "groups" && S.grpAll !== false) || (S.tab === "bracket" && S.brkAll !== false) || (S.tab === "sched" && S.schedAll !== false));
+  var AK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", notes: "notesAll", info: "infoAll", sched: "schedAll" };
+  var allMode = evs.length > 1 && !!AK[S.tab] && S[AK[S.tab]] !== false;
   var nowAll = evs.length > 1 && (S.tab === "now" || allMode);
   var nowEv = S.tab === "now" ? (nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null) : (allMode ? null : e);
   var se = nowEv || e;
@@ -447,10 +448,11 @@ function viewEvent() {
   h += '<div class="hd"><button class="back" data-act="home">‹</button><div class="hdmain"><h1>' + esc(t.name) + '</h1><div class="sub">' + sub + '</div></div>' +
     '<div class="tools">' + '<button class="ihelp" data-act="openhelp" aria-label="Help">?</button>' + syncChip() + '</div></div>';
 
-  var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1 };
+  var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1, recap: 1, notes: 1, info: 1 };
+  var ALLK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", notes: "notesAll", info: "infoAll" };
   if (evs.length > 1 && DD[S.tab] && S.tab !== "sched") {
-    var allOn = S.tab === "groups" ? S.grpAll !== false : S.tab === "bracket" ? S.brkAll !== false : false;
-    h += divPick(evs, allOn ? "all" : e.id, S.tab === "groups" || S.tab === "bracket");
+    var allOn = ALLK[S.tab] ? S[ALLK[S.tab]] !== false : false;
+    h += divPick(evs, allOn ? "all" : e.id, !!ALLK[S.tab]);
   } else if (evs.length > 1 && S.tab !== "now" && !DD[S.tab]) {
     h += '<div class="evbar">' + evs.map(function (x) {
       return '<button class="evchip' + (x.id === e.id ? ' on' : '') + '" data-act="pickev" data-val="' + x.id + '">' +
@@ -1236,6 +1238,18 @@ function waitList(t, e, single, n, cap) {
 }
 
 function tabRecap(t, e, v) {
+  var evs = evsOf(t);
+  if (evs.length < 2 || S.recapAll === false) return tabRecapOne(t, e, v);
+  var h = "";
+  evs.forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    var body = tabRecapOne(t, x, xv).split('<div class="pad"></div>').join('');
+    if (x.id !== e.id) body = body.split('data-act="score" data-val="').join('data-act="scoreev" data-val="' + x.id + '|');
+    h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + xv.done.length + ' of ' + xv.scheduled + ' played</span></div>' + body;
+  });
+  return h + '<div class="pad"></div>';
+}
+function tabRecapOne(t, e, v) {
   var h = '<div class="bar"><h2>Recap</h2><div class="meta">' + v.done.length + ' of ' + v.scheduled + ' matches</div></div>';
   if (!v.done.length) return h + '<div class="empty">Nothing to recap yet. As matches are scored, this page fills in with the podium, the numbers and the standings.</div>';
   var names = {};
@@ -1333,9 +1347,11 @@ function noteWhen(ms) {
     d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 function tabNotes(t, e, v) {
-  var notes = (t.notes || []).slice().sort(function (x, y) { return y.at - x.at; });
+  var evs = evsOf(t), nAll = evs.length < 2 || S.notesAll !== false;
+  var notes = (t.notes || []).filter(function (n) { return nAll || !n.ev || n.ev === e.id; }).sort(function (x, y) { return y.at - x.at; });
   var h = '<div class="bar"><h2>Say something</h2><div class="meta">' + notes.length + (notes.length === 1 ? ' comment' : ' comments') + '</div></div>';
   h += '<div class="fnote top">Suggestions, thanks, gripes about the heat — anything you want the organizers to read. No passcode needed.</div>';
+  if (evs.length > 1) h += '<div class="fnote">' + (nAll ? 'Posting to <b>all divisions</b>. Pick a division above to comment on that division only.' : 'Posting to <b>' + esc(typeName(e.eventTypeId)) + '</b>. Showing comments for this division and for all divisions.') + '</div>';
   h += '<div class="fsec"><label>Your name</label><input type="text" data-note="who" value="' + esc(S.note.who) + '" placeholder="Who is this?" maxlength="40"></div>';
   h += '<div class="fsec"><label>Comment or suggestion</label><textarea data-note="text" rows="4" placeholder="What would you tell the organizers?" maxlength="600">' + esc(S.note.text) + '</textarea></div>';
   h += '<button class="fbtn wide"' + (S.noteBusy ? ' disabled' : '') + ' data-act="postnote">' + (S.noteBusy ? 'Posting…' : 'Post comment') + '</button>';
@@ -1344,7 +1360,8 @@ function tabNotes(t, e, v) {
   } else {
     h += '<div class="lbl rule">What people are saying</div>';
     notes.forEach(function (n) {
-      h += '<div class="cmt"><div class="chead"><span class="cwho">' + esc(n.who) + '</span><span class="cat">' + esc(noteWhen(n.at)) + '</span></div>' +
+      var nev = n.ev && evs.length > 1 ? evs.filter(function (x) { return x.id === n.ev; })[0] : null;
+      h += '<div class="cmt"><div class="chead"><span class="cwho">' + esc(n.who) + (nev ? ' <span class="chip ev">' + esc(typeName(nev.eventTypeId)) + '</span>' : '') + '</span><span class="cat">' + esc(noteWhen(n.at)) + '</span></div>' +
         '<p>' + esc(n.text) + '</p>' +
         (S.unlocked ? '<button class="cdel" data-act="delnote" data-val="' + n.id + '">Remove</button>' : '') + '</div>';
     });
@@ -1364,17 +1381,21 @@ function tabInfo(t, e, v) {
     ? '<b>' + esc(t.fee) + '</b>, payable to the Tournament Organization.'
     : 'No entry fee for this tournament.');
   h += '<button class="fbtn ghost wide" data-act="invite" data-val="' + t.id + '">✉ Generate invitation image</button>';
-  h += '<div class="lbl rule">Events</div>';
+  h += '<div class="lbl rule">Divisions</div>';
   evs.forEach(function (x) {
     var xv = TModel.build(x);
-    h += '<div class="erow' + (x.id === e.id ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
+    h += '<div class="erow' + (x.id === e.id && !(evs.length > 1 && S.infoAll !== false) ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
       '<div class="ed">' + esc(when(x)) + '</div>' +
       '<div class="ed">' + (x.teams || []).length + (evSingle(x) ? ' players' : ' teams') + ' · ' + x.poolCount + (x.format === "elim" ? ' bracket' : ' pool') + (x.poolCount > 1 ? 's' : '') +
       ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? 'single elimination' : (x.knockout ? 'knockout' : 'pool play only')) +
       (x.regOpen !== false && !t.locked ? ' · <b style="color:var(--green)">entries open</b>' : '') + '</div></div>' +
       '<div class="ep">' + xv.done.length + '/' + xv.scheduled + '</div></div>';
   });
-  h += sec("This event", esc(typeName(e.eventTypeId)) + ' — ' + esc(when(e)) + '. ' +
+  var infoAll = evs.length > 1 && S.infoAll !== false;
+  var evBlock = function (e, v) {
+    var single = evSingle(e), counts = v.tables.map(function (r, i) { return r.length + ' in ' + L(i); });
+    var h = "";
+  h += sec("This division", esc(typeName(e.eventTypeId)) + ' — ' + esc(when(e)) + '. ' +
     (e.teams || []).length + ' ' + (single ? 'players' : 'teams') +
     (e.format === "mixer"
       ? ' playing individually over ' + (e.mixRounds || 6) + ' rounds: ' + (e.mixGames || 5) + ' games each, partners and opponents drawn at random every round.'
@@ -1397,6 +1418,15 @@ function tabInfo(t, e, v) {
     ? 'Single elimination — lose once and you\u2019re out. Byes go to the top seeds when a bracket isn\u2019t a clean power of two.'
     : knockoutBlurb({ knockout: e.knockout, poolCount: v.tables.length, thirdPlace: !!(v.ko && v.ko.bronze) }) +
     ' Ties break on head-to-head, then point differential, then points scored.');
+    h += '</div>';
+    return h;
+  };
+  (infoAll ? evs : [e]).forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    if (infoAll) h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + esc(when(x)) + '</span></div>';
+    h += evBlock(x, xv);
+  });
+  h += '<div class="lbl rule">Rules</div><div class="secwrap">';
   h += sec("Serving", 'Underhand only — contact below the navel, paddle head below the wrist. Drop serves allowed. The serve must clear the kitchen and land in the diagonal court; the NVZ line is a fault. No lets. Two-bounce rule: the return and the third shot must both bounce before anyone volleys.');
   h += sec("Kitchen", 'No volleying in or touching the non-volley zone line. Momentum carrying you in after a volley is a fault, even after the ball is dead. Enter freely for a bounced ball — just exit before your next volley.');
   h += sec("Line calls", 'Players call their own lines; a ball touching the line is in. Any doubt goes to the opponent. If the teams disagree, the call of the side where the ball landed stands — no replay.');
