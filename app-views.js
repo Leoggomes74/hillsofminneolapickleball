@@ -622,8 +622,7 @@ function viewRoster() {
     '<div class="hdmain"><h1>Teams by division</h1><div class="sub">' + esc(scope) + '</div></div></div>';
   h += '<div class="fnote top noprint">Every team and its players, grouped by division and pool. Print it for the registration desk.</div>';
   if (evs.length > 1) {
-    h += '<div class="gfilter noprint"><button class="gfb' + (all ? ' on' : '') + '" data-act="rosall" data-val="1">All divisions</button>' +
-      '<button class="gfb' + (all ? '' : ' on') + '" data-act="rosall" data-val="0">' + esc(typeName(cur && cur.eventTypeId)) + ' only</button></div>';
+    h += '<div class="noprint">' + divPick(evs, all ? "all" : (cur && cur.id), true).replace('data-divpick="1"', 'data-divpick="ros"') + '</div>';
   }
   h += '<div class="facts noprint"><button class="fbtn ghost" data-act="backroster">Back</button><button class="fbtn" data-act="doprint">Print</button></div>';
 

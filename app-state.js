@@ -932,7 +932,7 @@ document.addEventListener("change", function (e) {
 
 document.addEventListener("change", function (e) {
   var el = e.target.closest("select[data-divpick]"); if (!el) return;
-  var k = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll" }[S.tab] || "schedAll";
+  var k = el.getAttribute("data-divpick") === "ros" ? "rosAll" : ({ groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll" }[S.tab] || "schedAll");
   if (el.value === "all") S[k] = true;
   else { S.evId = el.value; S.editing = null; S[k] = false; }
   window.scrollTo(0, 0);
