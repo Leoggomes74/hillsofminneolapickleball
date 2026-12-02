@@ -137,7 +137,10 @@ function post(payload, okMsg) {
     .then(function (r) {
       if (r.status === 401) { S.unlocked = false; S.scorer = false; S.pinUsed = ""; try { sessionStorage.removeItem("hom.unlocked"); sessionStorage.removeItem("hom.pin"); sessionStorage.removeItem("hom.role"); } catch (e) {} throw new Error("passcode"); }
       if (r.status === 409) return r.json().then(function (j) { throw new Error(j.error || "not allowed"); });
-      if (!r.ok) throw new Error(r.status);
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 400 && j.error === "unknown action") throw new Error("Server is out of date \u2014 redeploy api/data.js");
+        throw new Error(j.error ? j.error.charAt(0).toUpperCase() + j.error.slice(1) : String(r.status));
+      });
       return r.json();
     })
     .then(function (d) {

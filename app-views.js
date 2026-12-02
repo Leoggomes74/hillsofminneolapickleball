@@ -526,17 +526,21 @@ function viewHelp() {
   var sec = function (title, body) { return '<div class="lbl rule">' + esc(title) + '</div><div class="hlpbox">' + body + '</div>'; };
   h += '<div class="hlpbox intro">Everything works from your phone \u2014 no login, no app to install. Players need no passcode. Scorekeepers use the tournament\u2019s <b>results passcode</b>; everything else needs the <b>organizer passcode</b>.</div>';
   h += sec("Finding your tournament", '<p>The home screen lists every open tournament. Tap one to open it. Past tournaments are under <b>Archived</b>, newest first.</p>' +
-    '<p>If a tournament has more than one event (e.g. Men\u2019s Doubles and Mixed), the chips at the top of the screen switch between them.</p>');
+    '<p>If a tournament has more than one division (e.g. Men\u2019s Doubles and Mixed), the chips at the top of the screen switch between them.</p>');
   h += sec("Tournament formats", '<ul class="hlplist">' +
     '<li><b>Pool play</b> \u2014 teams play a round robin in pools; the top teams can advance to a knockout bracket.</li>' +
     '<li><b>Single elimination</b> \u2014 a straight knockout bracket. Lose once and you\u2019re out. There may be a third-place match.</li>' +
     '<li><b>Individual round robin</b> \u2014 you register alone. Each round you get a different partner and opponents, and you\u2019re ranked on your own results.</li></ul>');
-  h += sec("Registering", '<p>On the <b>Teams</b> tab (<b>Players</b> in individual round robin), if an event has room you\u2019ll see a registration box. Enter your name \u2014 plus your partner and team name for doubles \u2014 and tap <b>Register</b>. No passcode needed.</p>' +
-    '<p>Once the event is full, the box becomes a <b>Waitlist</b>. You\u2019re listed by position (#1, #2\u2026) and moved in, in order, if a spot opens. If registration is closed, the box doesn\u2019t appear.</p>' +
+  h += sec("Registering", '<p>On the <b>Teams</b> tab (<b>Players</b> in individual round robin), if a division has room you\u2019ll see a registration box. Enter your name \u2014 plus your partner and team name for doubles \u2014 and tap <b>Register</b>. No passcode needed.</p>' +
+    '<p>Once the division is full, the box becomes a <b>Waitlist</b>. You\u2019re listed by position (#1, #2\u2026) and moved in, in order, if a spot opens. If registration is closed, the box doesn\u2019t appear.</p>' +
     '<p>Made a typo? Ask the tournament director \u2014 corrections need the organizer passcode.</p>');
+  h += sec("Signing the waiver", '<p>If the tournament requires a waiver, <b>every player signs their own</b> \u2014 partners sign separately. Right after you register, the waiver opens automatically; when you\u2019re done, tap <b>Sign for [partner]</b> to hand the phone over.</p>' +
+    '<p>You can also sign any time from the <b>Sign waiver</b> button on the Teams tab, or from the waiver link the director sends. Pick your name, enter your email, phone and an emergency contact, type your full name as your signature and tick <b>I agree</b>.</p>' +
+    '<p>Under 18? Choose <b>Under 18</b> \u2014 a parent or legal guardian must sign. On the Teams tab, a \u2713 next to a name means signed; a <b>waiver</b> tag means still to sign. Your contact details are only visible to the director.</p>');
   h += sec("The tabs", '<ul class="hlplist">' +
     '<li><b>Now</b> \u2014 games on court, what\u2019s up next with its court, and the latest results. Your first stop during play.</li>' +
     '<li><b>Order</b> \u2014 the full running order across every court, with status (<b>Open</b> / <b>Live</b> / <b>Finished</b>). Search your name, then tap <b>Apply</b>; <b>Reset</b> shows everyone again.</li>' +
+    '<li><b>Teams</b> \u2014 every entry and its players, waiver status, registration and waitlist.</li>' +
     '<li><b>Groups</b> \u2014 pool standings (wins, losses, point differential) and every pool game. Highlighted rows are advancing.</li>' +
     '<li><b>Bracket</b> \u2014 the knockout stage, including the third-place match if there is one. The champion is announced once the final is played.</li>' +
     '<li><b>Rounds</b> and <b>Standings</b> (individual round robin) \u2014 who you play with and against each round, plus who sits out. Players are ranked by wins, then losses, then point differential, then points won. It says \u201cleading so far\u201d until every game is scored, then shows 1st, 2nd and 3rd.</li>' +
@@ -544,44 +548,22 @@ function viewHelp() {
     '<li><b>Say</b> \u2014 leave a comment for everyone at the event. No passcode needed. The tournament director is emailed a copy.</li>' +
     '<li><b>Info</b> \u2014 date and time, venue address (tap it for Google Maps), contact phone and email (tap to call or write), and entry fee.</li></ul>' +
     '<p>Formats only show the tabs they use. Pool play without a knockout has no Bracket, and single elimination has no Groups.</p>');
-  h += sec("Getting there on time", '<p>Games don\u2019t start at fixed times \u2014 they run in the order shown on the Order tab as courts free up. Keep an eye on <b>Up next</b> on the Now tab so you\u2019re ready when your court opens.</p>');
+  h += sec("Order of play", '<p>Games don\u2019t start at fixed times \u2014 they run in the order shown on the Order tab as courts free up. Keep an eye on <b>Up next</b> on the Now tab so you\u2019re ready when your court opens.</p>' +
+    '<p>With several divisions, the order is <b>balanced automatically</b>: each round of courts is shared between divisions so they all move forward at the same pace, and nobody is scheduled on two courts at once or, where possible, two games in a row. All pool play comes first, then each knockout round, third place and finals.</p>');
   h += sec("Entering results (scorekeepers)", '<p>Tap a game and enter the scores. When asked, enter the tournament\u2019s 4-digit <b>results passcode</b>, which the organizer gives you. It works for this tournament only, and your phone remembers it until you close the browser.</p>' +
-    '<p>To fix a score, open the game again, change it and save. To undo a game, clear both scores. The results passcode can\u2019t change setup, registration, the draw or the order of play.</p>');
+    '<p>To fix a score, open the game again, change it and save. To undo a game, clear both scores. The results passcode can\u2019t change setup, registration, the draw, waivers or the order of play.</p>');
   h += sec("Organizers", '<p>The organizer passcode unlocks everything:</p><ul class="hlplist">' +
-    '<li><b>Create / Edit setup</b> \u2014 step 1 has the tournament name, director, dates and times, courts, registration on/off, results passcode, address (street, city, state, zip), contact phone and email. Steps 2\u20133 set up the events and entries.</li>' +
+    '<li><b>Create / Edit setup</b> \u2014 step 1 has the tournament name, director, dates and times, courts, registration on/off, results passcode, player waiver, address (street, city, state, zip), contact phone and email. Steps 2\u20133 set up the divisions and entries.</li>' +
     '<li><b>Tournament directors</b> \u2014 keep a master list (first name, last name, email) with <b>Manage directors</b> at the top of tournament setup. In setup, pick the director from the list, or tap <b>+ Add a new tournament director</b> to add one without leaving setup.</li>' +
-    '<li><b>Event types</b> \u2014 in step 2, pick each event\u2019s type from the list, or tap <b>+ Add event type</b> to create one without leaving setup.</li>' +
+    '<li><b>Event types</b> \u2014 in step 2, pick each division\u2019s type from the list, or tap <b>+ Add event type</b> to create one without leaving setup.</li>' +
     '<li><b>Results passcode</b> \u2014 4 digits, different from the organizer passcode. Leave it blank so only the organizer can enter scores.</li>' +
+    '<li><b>Player waiver</b> \u2014 switch it on in step 1. A standard pickleball waiver is pre-filled (assumption of risk, release, medical, rules, photo release, minors); edit it as needed and have it reviewed for your state. <b>Restore standard text</b> brings back the default.</li>' +
+    '<li><b>Waiver records</b> \u2014 from the \u22ef menu or the Teams tab. See who hasn\u2019t signed, every signature with contact and emergency details, and the date and time. Mark <b>Paper</b> for a paper waiver signed at the desk, or <b>Reset</b> to let a player sign again. <b>Copy link</b> to send players the waiver, <b>Download CSV</b> or <b>Print</b>.</li>' +
+    '<li><b>Teams & players by division</b> \u2014 from the \u22ef menu (or <b>Printable team list</b> on the Teams tab). Every team and its players grouped by division and pool, with waiver status. Switch between all divisions or one, then <b>Print</b>.</li>' +
     '<li><b>Individual round robin</b> \u2014 set the rounds and games per player, then tap <b>Draw matches</b>. If players change, <b>Reshuffle</b> clears all scores and redraws.</li>' +
-    '<li><b>Manage</b> \u2014 edit entries and pools, move people off the waitlist, number the games, reorder play, print entry lists, and share invitations.</li>' +
+    '<li><b>Manage</b> \u2014 edit entries and pools, move people off the waitlist, number the games, reorder play (or rebuild the balanced order), and share invitations.</li>' +
     '<li><b>Tournament menu (\u22ef)</b> \u2014 duplicate, set as default, lock/unlock, or archive.</li></ul>' +
     '<p>A <b>Sync</b> or <b>Retry</b> badge at the top means changes are saving or the connection dropped. No badge means you\u2019re up to date.</p>');
-  h += '<div class="pad"></div>';
-  return h;
-}
-
-// ---- printable team / player list ------------------------------------------
-function viewHelp() {
-  var h = '<div class="hd noprint"><button class="back" data-act="backhelp">‹</button>' +
-    '<div class="hdmain"><h1>Player guide</h1><div class="sub">Using the tournament app</div></div></div>';
-  var sec = function (title, body) { return '<div class="lbl rule">' + esc(title) + '</div><div class="hlpbox">' + body + '</div>'; };
-  h += '<div class="hlpbox intro">Everything here works from your phone, with no login and no app to install — just this page. This guide covers what you can do as a player. Anything needing an organizer passcode is handled by the tournament director.</div>';
-  h += sec("Finding your tournament", '<p>The home screen lists every open tournament. Tap one to see its events — dates, times and entry fee are on the info line at the top.</p>' +
-    '<p>If a tournament has more than one event (e.g. Men\u2019s Doubles and Mixed), a row of chips lets you switch between them at the top of the event screen.</p>');
-  h += sec("Registering", '<p>On the <b>Teams</b> tab, if an event still has room, you\u2019ll see a registration box: enter your team/entry name, your name and your partner\u2019s name (doubles) and tap <b>Register</b>. No passcode needed \u2014 you go straight into the draw and the emptiest pool.</p>' +
-    '<p>Made a typo? Ask the tournament director \u2014 name and pool corrections need the organizer passcode.</p>');
-  h += sec("Joining the waitlist", '<p>Once an event fills up, the registration box turns into a <b>Waitlist</b> box. Join the same way \u2014 no passcode, nothing to pay yet. You\u2019ll be listed by position (#1, #2\u2026).</p>' +
-    '<p>If a spot opens, the organizer moves the next name on the list into the draw, in order.</p>');
-  h += sec("The Now tab", '<p>Your first stop during play. It shows:</p><ul class="hlplist">' +
-    '<li><b>On court now</b> \u2014 live matches with running scores.</li>' +
-    '<li><b>Up next</b> \u2014 the matches coming up, with the court assignment so you know where to head.</li>' +
-    '<li><b>Latest results</b> \u2014 the most recent finished matches.</li></ul>' +
-    '<p>Each team line shows the players\u2019 names, so it\u2019s easy to call the right people when it\u2019s their turn.</p>');
-  h += sec("The Groups tab", '<p>Standings for each pool \u2014 wins, losses and point differential \u2014 plus every pool match and its score. Highlighted rows are the teams currently advancing to the knockout stage.</p>');
-  h += sec("The Bracket tab", '<p>The knockout stage once pools are done: semifinals, third place and the final. Seeds and scores fill in as results come in; the champion is announced at the top once the final is played.</p>');
-  h += sec("The Order tab", '<p>The full running order across every court for the whole tournament, in the sequence matches will be played. Each row shows the event, stage, status (<b>Open</b> / <b>Live</b> / <b>Finished</b>) and its assigned court.</p>' +
-    '<p>Use the search box to jump straight to your team or player name, then tap <b>Apply</b> (or press Enter). <b>Reset</b> clears it and shows everyone again.</p>');
-  h += sec("Getting there on time", '<p>Matches don\u2019t start at fixed times \u2014 they run in the order shown on the Order tab, as courts free up. Keep an eye on <b>Up next</b> on the Now tab so you\u2019re ready when your court opens up.</p>');
   h += '<div class="pad"></div>';
   return h;
 }
