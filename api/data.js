@@ -201,7 +201,7 @@ async function readDb() {
 // Hide each tournament's results passcode from anyone but the organizer.
 function pub(db, isAdmin) {
   if (isAdmin) return db;
-  return { ...db, tournaments: (db.tournaments || []).map(x => { const { scorePin, ...rest } = x; return rest; }) };
+  return { ...db, tournaments: (db.tournaments || []).map(x => { const { scorePin, waivers, ...rest } = x; return { ...rest, waivers: (waivers || []).map(w => ({ player: w.player, at: w.at, paper: !!w.paper })) }; }) };
 }
 
 async function writeDb(db) {
@@ -281,6 +281,9 @@ function sanitizeTournament(body, existing) {
     scorePin: (() => { const p = String(body.scorePin == null ? (existing ? existing.scorePin || "" : "") : body.scorePin).trim(); return /^\d{4}$/.test(p) && p !== String(PIN) ? p : ""; })(),
     events: events.length ? events : prev,
     requireTeamName,
+    waiverOn: body.waiverOn !== false,
+    waiverText: String(body.waiverText == null ? (existing ? existing.waiverText || "" : "") : body.waiverText).slice(0, 12000).trim(),
+    waivers: existing ? existing.waivers || [] : [],
     order: Array.isArray(body.order) ? body.order.slice(0, 600).map(k => clean(k, 60)) : (existing ? existing.order || [] : []),
     courtCount: Math.max(0, Math.min(12, parseInt(body.courtCount, 10) || 0)),
     courtNames: (Array.isArray(body.courtNames) ? body.courtNames : []).slice(0, 12).map(n => clean(n, 24)),
@@ -307,7 +310,7 @@ export default async function (req, res) {
     }
 
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    const OPEN = new Set(["note", "register", "waitlist"]);   // actions that need no passcode
+    const OPEN = new Set(["note", "register", "waitlist", "signWaiver"]);   // actions that need no passcode
     const SCORE_ONLY = new Set(["score", "clearScore"]);      // actions a tournament's results passcode may do
     const pin = String(body.pin || "");
     const isAdmin = pin === String(PIN);
@@ -374,6 +377,43 @@ export default async function (req, res) {
       }
       const t = await writeDb(db);
       return res.status(200).json({ t, db: pub(db, isAdmin), id: newId });
+    }
+
+    // ---- player waivers ------------------------------------------------------
+    if (a === "signWaiver" || a === "waiverPaper" || a === "waiverClear") {
+      const tour = find(body.tournamentId);
+      if (!tour) return res.status(404).json({ error: "no such tournament" });
+      tour.waivers = Array.isArray(tour.waivers) ? tour.waivers : [];
+      const lower = s => String(s || "").trim().toLowerCase();
+      const want = lower(clean(body.player, 40));
+      let hit = "";
+      (tour.events || []).forEach(e => [...(e.teams || []), ...(e.waitlist || [])].forEach(t => (t.players || []).forEach(p => { if (!hit && lower(p) === want) hit = p; })));
+      if (!hit) return res.status(409).json({ error: "that player is not registered in this tournament" });
+      const prev = tour.waivers.find(w => lower(w.player) === want);
+      if (a === "signWaiver") {
+        if (tour.waiverOn === false) return res.status(409).json({ error: "this tournament does not use a waiver" });
+        if (prev && !isAdmin) return res.status(409).json({ error: "this player has already signed \u2014 ask the director to reset it" });
+        const minor = !!body.minor, sig = clean(body.sig, 60), guardian = minor ? clean(body.guardian, 60) : "";
+        const email = clean(body.email, 80), phone = clean(body.phone, 30), ecName = clean(body.ecName, 60), ecPhone = clean(body.ecPhone, 30);
+        if (body.agree !== true) return res.status(409).json({ error: "you must agree to the waiver" });
+        if (sig.length < 3) return res.status(409).json({ error: "type your full name to sign" });
+        if (minor && !guardian) return res.status(409).json({ error: "a parent or guardian must sign for a minor" });
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(409).json({ error: "a valid email is needed" });
+        if (!phone || !ecName || !ecPhone) return res.status(409).json({ error: "phone and emergency contact are needed" });
+        tour.waivers = tour.waivers.filter(w => lower(w.player) !== want);
+        tour.waivers.push({
+          id: rid("wv"), player: hit, sig, minor, guardian, email, phone, ecName, ecPhone,
+          ver: clean(body.ver, 16), at: Date.now(),
+          ip: String(req.headers["x-forwarded-for"] || "").split(",")[0].trim().slice(0, 45),
+          ua: String(req.headers["user-agent"] || "").slice(0, 160)
+        });
+      } else if (a === "waiverPaper") {
+        if (!prev) tour.waivers.push({ id: rid("wv"), player: hit, paper: true, at: Date.now() });
+      } else {
+        tour.waivers = tour.waivers.filter(w => lower(w.player) !== want);
+      }
+      const t = await writeDb(db);
+      return res.status(200).json({ t, db: pub(db, isAdmin) });
     }
 
     // ---- public self-registration -------------------------------------------
@@ -550,6 +590,7 @@ export default async function (req, res) {
       copy.courtMap = {};
       (copy.events || []).forEach(e => { e.id = rid("ev"); e.results = {}; e.waitlist = []; });
       copy.notes = [];
+      copy.waivers = [];
       copy.locked = false;
       copy.archived = false;
       copy.createdAt = Date.now();
