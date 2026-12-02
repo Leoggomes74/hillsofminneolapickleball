@@ -437,11 +437,16 @@ function viewEvent() {
   }
   var v = TModel.build(e), h = "";
   var single = evSingle(e);
-  var sub = esc(typeName(e.eventTypeId)) + ' · ' + (e.teams || []).length + (single ? ' players' : ' teams') + (t.locked ? ' · Locked' : '');
+  var nowAll = S.tab === "now" && evs.length > 1;
+  var nowEv = nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null;
+  var se = nowEv || e;
+  var sub = nowAll && !nowEv
+    ? 'All divisions · ' + evs.length + ' divisions' + (t.locked ? ' · Locked' : '')
+    : esc(typeName(se.eventTypeId)) + ' · ' + (se.teams || []).length + (evSingle(se) ? ' players' : ' teams') + (t.locked ? ' · Locked' : '');
   h += '<div class="hd"><button class="back" data-act="home">‹</button><div class="hdmain"><h1>' + esc(t.name) + '</h1><div class="sub">' + sub + '</div></div>' +
     '<div class="tools">' + '<button class="ihelp" data-act="openhelp" aria-label="Help">?</button>' + syncChip() + '</div></div>';
 
-  if (evs.length > 1) {
+  if (evs.length > 1 && S.tab !== "now") {
     h += '<div class="evbar">' + evs.map(function (x) {
       return '<button class="evchip' + (x.id === e.id ? ' on' : '') + '" data-act="pickev" data-val="' + x.id + '">' +
         esc(typeName(x.eventTypeId)) + '<i>' + esc(shortWhen(x)) + '</i></button>';
