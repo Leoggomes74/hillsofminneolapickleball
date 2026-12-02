@@ -437,8 +437,8 @@ function viewEvent() {
   }
   var v = TModel.build(e), h = "";
   var single = evSingle(e);
-  var AK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", notes: "notesAll", info: "infoAll", sched: "schedAll" };
-  var allMode = evs.length > 1 && !!AK[S.tab] && S[AK[S.tab]] !== false;
+  var AK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll", sched: "schedAll" };
+  var allMode = evs.length > 1 && (S.tab === "notes" || S.tab === "info" || (!!AK[S.tab] && S[AK[S.tab]] !== false));
   var nowAll = evs.length > 1 && (S.tab === "now" || allMode);
   var nowEv = S.tab === "now" ? (nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null) : (allMode ? null : e);
   var se = nowEv || e;
@@ -449,8 +449,9 @@ function viewEvent() {
     '<div class="tools">' + '<button class="ihelp" data-act="openhelp" aria-label="Help">?</button>' + syncChip() + '</div></div>';
 
   var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1, recap: 1, notes: 1, info: 1 };
-  var ALLK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", notes: "notesAll", info: "infoAll" };
-  if (evs.length > 1 && DD[S.tab] && S.tab !== "sched") {
+  var ALLK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll" };
+  var NOPICK = { notes: 1, info: 1 };
+  if (evs.length > 1 && DD[S.tab] && S.tab !== "sched" && !NOPICK[S.tab]) {
     var allOn = ALLK[S.tab] ? S[ALLK[S.tab]] !== false : false;
     h += divPick(evs, allOn ? "all" : e.id, !!ALLK[S.tab]);
   } else if (evs.length > 1 && S.tab !== "now" && !DD[S.tab]) {
@@ -1147,14 +1148,30 @@ function tabStandings(t, e, v) {
   return h + mixTable(v.mix.table, v.mix.finished) + '<div class="pad"></div>';
 }
 function tabTeams(t, e, v) {
+  var evs = evsOf(t);
+  if (evs.length < 2 || S.teamsAll === false) return tabTeamsOne(t, e, v, false);
+  var h = wvBar(t);
+  if (!t.locked && t.regActive !== false) h += '<div class="note"><div class="k">Want to play?</div><p>Pick your division in the list above to register or join the waitlist.</p></div>';
+  evs.forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    var n = (x.teams || []).length, cap = x.maxTeams || 0;
+    h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + n + (cap ? ' of ' + cap : '') + (evSingle(x) ? ' players' : ' teams') + '</span></div>';
+    h += tabTeamsOne(t, x, xv, true);
+  });
+  h += '<button class="fbtn ghost wide" data-act="openroster">⎙ Printable team list</button>';
+  h += '<div class="empty small">Organizers: pick a division to edit, move or remove entries.</div>';
+  return h + '<div class="pad"></div>';
+}
+function tabTeamsOne(t, e, v, ro) {
   var single = evSingle(e);
   var n = (e.teams || []).length, cap = e.maxTeams || 0;
   var open = e.regOpen !== false && !t.locked && t.regActive !== false && (!cap || n < cap);
-  var h = '<div class="bar"><h2>' + (single ? 'Players' : 'Teams') + '</h2><div class="meta">' + n + (cap ? ' of ' + cap : '') + (e.format === "mixer" ? ' · individual' : ' · ' + e.poolCount + (e.format === "elim" ? ' bracket' : ' pool') + (e.poolCount > 1 ? 's' : '')) + '</div></div>';
-  if (t.regActive === false) h += '<div class="empty small">Registration is currently closed for this tournament.</div>';
-  h += wvBar(t);
+  if (ro) t = Object.assign({}, t, { locked: true });
+  var h = ro ? '' : '<div class="bar"><h2>' + (single ? 'Players' : 'Teams') + '</h2><div class="meta">' + n + (cap ? ' of ' + cap : '') + (e.format === "mixer" ? ' · individual' : ' · ' + e.poolCount + (e.format === "elim" ? ' bracket' : ' pool') + (e.poolCount > 1 ? 's' : '')) + '</div></div>';
+  if (!ro && t.regActive === false) h += '<div class="empty small">Registration is currently closed for this tournament.</div>';
+  if (!ro) h += wvBar(t);
 
-  if (open) {
+  if (ro) {} else if (open) {
     h += '<div class="regbox"><div class="regh">Register for ' + esc(typeName(e.eventTypeId)) + '</div>' +
       '<div class="regsub">' + esc(when(e)) + ' · no passcode needed' + (cap ? ' · ' + (cap - n) + ' place' + (cap - n === 1 ? '' : 's') + ' left' : '') + '</div>' +
       (t.fee ? '<div class="regfee">Entry fee · <b>' + esc(t.fee) + '</b></div>' : '') +
@@ -1175,7 +1192,7 @@ function tabTeams(t, e, v) {
   }
 
   if (!n) {
-    h += '<div class="empty">Nobody has entered yet.</div><div class="pad"></div>';
+    h += '<div class="empty' + (ro ? ' small' : '') + '">Nobody has entered yet.</div>' + (ro ? '' : '<div class="pad"></div>');
     return h;
   }
   var idxOf = {};
@@ -1211,6 +1228,7 @@ function tabTeams(t, e, v) {
       });
     });
   }
+  if (ro) { var wq = e.waitlist || []; if (wq.length) h += '<div class="lbl">Waitlist · ' + wq.length + ' waiting</div>' + wq.map(function (w, i) { return '<div class="team"><div><div class="n">' + esc(w.name) + '</div><div class="p">' + esc(players(w.players) || '—') + '</div></div><div class="r">#' + (i + 1) + '</div></div>'; }).join(''); return h; }
   h += waitList(t, e, single, n, cap);
   h += '<button class="fbtn ghost wide" data-act="openroster">⎙ Printable ' + (single ? 'player' : 'team') + ' list</button>';
   h += '<div class="empty small">Organizers: tap <b>Edit</b> on any entry to correct names, move it to another pool or remove it — passcode required.</div>';
@@ -1347,11 +1365,10 @@ function noteWhen(ms) {
     d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 function tabNotes(t, e, v) {
-  var evs = evsOf(t), nAll = evs.length < 2 || S.notesAll !== false;
+  var evs = evsOf(t), nAll = true;
   var notes = (t.notes || []).filter(function (n) { return nAll || !n.ev || n.ev === e.id; }).sort(function (x, y) { return y.at - x.at; });
   var h = '<div class="bar"><h2>Say something</h2><div class="meta">' + notes.length + (notes.length === 1 ? ' comment' : ' comments') + '</div></div>';
   h += '<div class="fnote top">Suggestions, thanks, gripes about the heat — anything you want the organizers to read. No passcode needed.</div>';
-  if (evs.length > 1) h += '<div class="fnote">' + (nAll ? 'Posting to <b>all divisions</b>. Pick a division above to comment on that division only.' : 'Posting to <b>' + esc(typeName(e.eventTypeId)) + '</b>. Showing comments for this division and for all divisions.') + '</div>';
   h += '<div class="fsec"><label>Your name</label><input type="text" data-note="who" value="' + esc(S.note.who) + '" placeholder="Who is this?" maxlength="40"></div>';
   h += '<div class="fsec"><label>Comment or suggestion</label><textarea data-note="text" rows="4" placeholder="What would you tell the organizers?" maxlength="600">' + esc(S.note.text) + '</textarea></div>';
   h += '<button class="fbtn wide"' + (S.noteBusy ? ' disabled' : '') + ' data-act="postnote">' + (S.noteBusy ? 'Posting…' : 'Post comment') + '</button>';
@@ -1374,7 +1391,7 @@ function tabInfo(t, e, v) {
   var counts = v.tables.map(function (r, i) { return r.length + ' in ' + L(i); });
   var evs = evsOf(t);
   var h = '<div class="bar"><h2>Format &amp; rules</h2></div>';
-  h += sec("This tournament", esc(t.name) + ' — ' + esc(when(t)) + '. ' + evs.length + ' event' + (evs.length === 1 ? '' : 's') + ' on the programme.' +
+  h += sec("This tournament", esc(t.name) + ' — ' + esc(when(t)) + '. ' + evs.length + ' division' + (evs.length === 1 ? '' : 's') + ' on the programme.' +
     (t.director ? ' Tournament director: <b>' + esc(t.director) + '</b>' + (directorOf(t.directorId) && directorOf(t.directorId).email ? ' (<a href="mailto:' + esc(directorOf(t.directorId).email) + '">' + esc(directorOf(t.directorId).email) + '</a>)' : '') + '.' : ''));
   if (fullAddress(t) || t.phone || t.email) h += sec("Venue &amp; contact", contactHtml(t));
   h += sec("Registration fee", t.fee
@@ -1384,14 +1401,14 @@ function tabInfo(t, e, v) {
   h += '<div class="lbl rule">Divisions</div>';
   evs.forEach(function (x) {
     var xv = TModel.build(x);
-    h += '<div class="erow' + (x.id === e.id && !(evs.length > 1 && S.infoAll !== false) ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
+    h += '<div class="erow' + (x.id === e.id && evs.length < 2 ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
       '<div class="ed">' + esc(when(x)) + '</div>' +
       '<div class="ed">' + (x.teams || []).length + (evSingle(x) ? ' players' : ' teams') + ' · ' + x.poolCount + (x.format === "elim" ? ' bracket' : ' pool') + (x.poolCount > 1 ? 's' : '') +
       ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? 'single elimination' : (x.knockout ? 'knockout' : 'pool play only')) +
       (x.regOpen !== false && !t.locked ? ' · <b style="color:var(--green)">entries open</b>' : '') + '</div></div>' +
       '<div class="ep">' + xv.done.length + '/' + xv.scheduled + '</div></div>';
   });
-  var infoAll = evs.length > 1 && S.infoAll !== false;
+  var infoAll = evs.length > 1;
   var evBlock = function (e, v) {
     var single = evSingle(e), counts = v.tables.map(function (r, i) { return r.length + ' in ' + L(i); });
     var h = "";
