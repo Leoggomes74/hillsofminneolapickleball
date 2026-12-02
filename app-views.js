@@ -437,8 +437,9 @@ function viewEvent() {
   }
   var v = TModel.build(e), h = "";
   var single = evSingle(e);
-  var nowAll = S.tab === "now" && evs.length > 1;
-  var nowEv = nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null;
+  var allMode = evs.length > 1 && ((S.tab === "groups" && S.grpAll !== false) || (S.tab === "bracket" && S.brkAll !== false) || (S.tab === "sched" && S.schedAll !== false));
+  var nowAll = evs.length > 1 && (S.tab === "now" || allMode);
+  var nowEv = S.tab === "now" ? (nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null) : (allMode ? null : e);
   var se = nowEv || e;
   var sub = nowAll && !nowEv
     ? 'All divisions · ' + evs.length + ' divisions' + (t.locked ? ' · Locked' : '')
@@ -448,7 +449,8 @@ function viewEvent() {
 
   var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1 };
   if (evs.length > 1 && DD[S.tab] && S.tab !== "sched") {
-    h += divPick(evs, e.id, false);
+    var allOn = S.tab === "groups" ? S.grpAll !== false : S.tab === "bracket" ? S.brkAll !== false : false;
+    h += divPick(evs, allOn ? "all" : e.id, S.tab === "groups" || S.tab === "bracket");
   } else if (evs.length > 1 && S.tab !== "now" && !DD[S.tab]) {
     h += '<div class="evbar">' + evs.map(function (x) {
       return '<button class="evchip' + (x.id === e.id ? ' on' : '') + '" data-act="pickev" data-val="' + x.id + '">' +
@@ -781,10 +783,6 @@ function tabSched(t, cur, v) {
 function tabGroups(t, e, v) {
   var evs = evsOf(t), all = S.grpAll !== false;
   var h = "";
-  if (evs.length > 1) {
-    h += '<div class="gfilter"><button class="gfb' + (all ? ' on' : '') + '" data-act="grpall" data-val="1">All events</button>' +
-      '<button class="gfb' + (all ? '' : ' on') + '" data-act="grpall" data-val="0">' + esc(typeName(e.eventTypeId)) + ' only</button></div>';
-  }
   var show = (all ? evs : [e]);
   show.forEach(function (x) {
     var xv = x.id === e.id ? v : TModel.build(x);
@@ -821,6 +819,20 @@ function advances(e, v, poolIndex, pos) {
 }
 
 function tabBracket(t, e, v) {
+  var evs = evsOf(t);
+  if (evs.length < 2 || S.brkAll === false) return tabBracketOne(t, e, v);
+  var list = evs.filter(function (x) { return x.format === "elim" || (x.format !== "mixer" && x.knockout); });
+  if (!list.length) return '<div class="empty">No division has a bracket.</div><div class="pad"></div>';
+  var h = "";
+  list.forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    var body = tabBracketOne(t, x, xv).split('<div class="pad"></div>').join('');
+    if (x.id !== e.id) body = body.split('data-act="score" data-val="').join('data-act="scoreev" data-val="' + x.id + '|');
+    h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + xv.done.length + ' of ' + xv.scheduled + ' played</span></div>' + body;
+  });
+  return h + '<div class="pad"></div>';
+}
+function tabBracketOne(t, e, v) {
   if (e.format === "elim") return tabElim(t, e, v);
   var ko = v.ko;
   if (!ko) return '<div class="bar"><h2>Knockout</h2></div><div class="empty">This event is pool play only — the winner is top of the table.</div>';

@@ -932,7 +932,9 @@ document.addEventListener("change", function (e) {
 
 document.addEventListener("change", function (e) {
   var el = e.target.closest("select[data-divpick]"); if (!el) return;
-  if (el.value === "all") S.schedAll = true;
-  else { S.evId = el.value; S.editing = null; if (S.tab === "sched") S.schedAll = false; }
+  var k = S.tab === "groups" ? "grpAll" : S.tab === "bracket" ? "brkAll" : "schedAll";
+  if (el.value === "all") S[k] = true;
+  else { S.evId = el.value; S.editing = null; S[k] = false; }
+  window.scrollTo(0, 0);
   render();
 });
