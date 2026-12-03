@@ -642,22 +642,69 @@ function build(tour) {
 
 // ---- tournament-wide court order ------------------------------------------
 // All events share the same courts, so the whole tournament gets ONE sequence.
-// Auto order: pool matches interleaved round-robin across events, then the
-// knockout matches stage by stage (all semis, all third places, all finals).
+// Auto order: balanced across divisions and courts, stage by stage (pool
+// play, then each knockout round, third place, finals).
 function autoOrder(tour) {
-  var evs = (tour && tour.events) || [], pools = [], kos = [], elims = [];
-  evs.forEach(function (e) {
-    var v = build(e);
-    pools.push(v.pool.map(function (m) { return e.id + "|" + m.id; }));
-    kos.push(v.ko ? v.ko.matches.map(function (m) { return e.id + "|" + m.id; }) : []);
-    if (v.elim) v.elim.forEach(function (b) { b.matches.forEach(function (m) { elims.push(e.id + "|" + m.id); }); });
-    if (v.combined) v.combined.matches.forEach(function (m) { elims.push(e.id + "|" + m.id); });
+  var evs = (tour && tour.events) || [], tiers = {};
+  var RANK = { pool: 0, sf: 1, bronze: 2, final: 3 };
+  var rankOf = function (m) { return m.stage === "pool" ? 0 : (m.roundRank != null ? m.roundRank : (RANK[m.stage] == null ? 0 : RANK[m.stage])); };
+  var who = function (m) {
+    var out = [];
+    [m.teamA, m.teamB, m.players].forEach(function (x) {
+      (Array.isArray(x) ? x : [x]).forEach(function (n) {
+        if (n && typeof n === "string" && n !== "To be decided") out.push(n);
+      });
+    });
+    return out;
+  };
+  evs.forEach(function (e, di) {
+    var v = build(e), list = [];
+    var add = function (m) { list.push({ key: e.id + "|" + m.id, rank: rankOf(m), who: who(m).map(function (n) { return e.id + ":" + n; }) }); };
+    v.pool.forEach(add);
+    if (v.ko) v.ko.matches.forEach(add);
+    if (v.elim) v.elim.forEach(function (b) { b.matches.forEach(add); });
+    if (v.combined) v.combined.matches.forEach(add);
+    list.forEach(function (x) {
+      var t = tiers[x.rank] || (tiers[x.rank] = {});
+      (t[di] || (t[di] = [])).push(x);
+    });
   });
-  var out = [], i, k, most = 0;
-  pools.forEach(function (q) { most = Math.max(most, q.length); });
-  for (i = 0; i < most; i++) for (k = 0; k < pools.length; k++) if (pools[k][i]) out.push(pools[k][i]);
-  for (i = 0; i < 4; i++) for (k = 0; k < kos.length; k++) if (kos[k][i]) out.push(kos[k][i]);
-  out = out.concat(elims);
+  // Within each stage, games are dealt in waves of one game per court. Every
+  // slot goes to the division that is furthest behind (share of its games
+  // already scheduled), so divisions progress evenly whatever their size.
+  // A game is skipped for now if one of its teams/players is already in this
+  // wave or the wave before (they would still be on court).
+  var C = courtsOf(tour).length || Math.max(1, evs.length);
+  var out = [];
+  Object.keys(tiers).map(Number).sort(function (a, b) { return a - b; }).forEach(function (rk) {
+    var t = tiers[rk], qs = [], left = 0;
+    Object.keys(t).forEach(function (di) { qs.push({ q: t[di], total: t[di].length, done: 0 }); left += t[di].length; });
+    var prev = {};
+    while (left > 0) {
+      var cur = {}, wave = 0;
+      while (wave < C && left > 0) {
+        var order = qs.filter(function (d) { return d.q.length; })
+          .sort(function (a, b) { return (a.done / a.total) - (b.done / b.total) || b.q.length - a.q.length; });
+        var pick = null;
+        for (var pass = 0; pass < 3 && !pick; pass++) {
+          for (var o = 0; o < order.length && !pick; o++) {
+            var d = order[o];
+            for (var j = 0; j < d.q.length; j++) {
+              var busy = d.q[j].who.some(function (n) { return cur[n] || (pass === 0 && prev[n]); });
+              if (pass === 2 || !busy) { pick = { d: d, j: j }; break; }
+            }
+          }
+          if (!pick && pass === 1 && wave > 0) break;
+        }
+        if (!pick) break;
+        var g = pick.d.q.splice(pick.j, 1)[0];
+        pick.d.done++; left--; wave++;
+        g.who.forEach(function (n) { cur[n] = 1; });
+        out.push(g.key);
+      }
+      prev = cur;
+    }
+  });
   return out;
 }
 

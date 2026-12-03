@@ -110,6 +110,7 @@ function menu(t) {
   var items = [];
   items.push(['edit', 'Edit setup & events']);
   items.push(['divlist', 'Teams & players by division']);
+  if (waiverOn(t)) items.push(['wvrecords', 'Waiver records']);
   items.push(['invite', 'Invitation image']);
   items.push(['duplicate', 'Duplicate']);
   if (S.db.defaultId !== t.id) items.push(['default', 'Open by default']);
@@ -221,6 +222,12 @@ function viewForm() {
       '<div class="fnote">' + (f.requireTeamName
         ? 'Entrants pick a team/entry name plus their player name(s).'
         : 'Entrants enter only player name(s); their entry is listed by player name everywhere in the app.') + ' Applies to every event in this tournament.</div></div>';
+    h += '<div class="fsec"><label>Player waiver</label>' +
+      '<button type="button" class="regtoggle ' + (f.waiverOn ? 'on' : 'off') + '" data-act="togglewaiver">' +
+      (f.waiverOn ? '● Required — every player signs' : '○ Not required') + '</button>' +
+      '<div class="fnote">' + (f.waiverOn ? 'Players sign online right after registering (partners sign separately), or from the Teams tab. Directors see who is missing under Waiver records.' : 'No waiver is collected for this tournament.') + '</div></div>';
+    if (f.waiverOn) h += '<div class="fsec"><label>Waiver text</label><textarea data-field="waiverText" rows="12" maxlength="12000" style="min-height:240px;font-size:13px;line-height:1.45">' + esc(f.waiverText || '') + '</textarea>' +
+      '<div class="fnote">Pre-filled with a standard pickleball tournament waiver. {tournament}, {organizer} and {venue} fill in automatically. Have it reviewed for your state before use. <button type="button" class="linkbtn" data-act="waiverreset">Restore standard text</button></div></div>';
     h += '<div class="fsec"><label>Results passcode</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-field="scorePin" value="' + esc(f.scorePin || '') + '" maxlength="4" placeholder="4 digits, e.g. 2610">' +
       '<div class="fnote">Give this to scorekeepers. It only enters and clears game results for this tournament \u2014 no setup, registration or other changes. Leave blank to allow only the organizer passcode.</div></div>';
     h += '<div class="fsec"><label>Address</label><input type="text" data-field="address" value="' + esc(f.address) + '" maxlength="120" placeholder="Venue name and street"></div>';
@@ -430,16 +437,29 @@ function viewEvent() {
   }
   var v = TModel.build(e), h = "";
   var single = evSingle(e);
-  var sub = esc(typeName(e.eventTypeId)) + ' · ' + (e.teams || []).length + (single ? ' players' : ' teams') + (t.locked ? ' · Locked' : '');
+  var AK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll", sched: "schedAll" };
+  var allMode = evs.length > 1 && (S.tab === "notes" || S.tab === "info" || (!!AK[S.tab] && S[AK[S.tab]] !== false));
+  var nowAll = evs.length > 1 && (S.tab === "now" || allMode);
+  var nowEv = S.tab === "now" ? (nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null) : (allMode ? null : e);
+  var se = nowEv || e;
+  var sub = nowAll && !nowEv
+    ? 'All divisions · ' + evs.length + ' divisions' + (t.locked ? ' · Locked' : '')
+    : esc(typeName(se.eventTypeId)) + ' · ' + (se.teams || []).length + (evSingle(se) ? ' players' : ' teams') + (t.locked ? ' · Locked' : '');
   h += '<div class="hd"><button class="back" data-act="home">‹</button><div class="hdmain"><h1>' + esc(t.name) + '</h1><div class="sub">' + sub + '</div></div>' +
     '<div class="tools">' + '<button class="ihelp" data-act="openhelp" aria-label="Help">?</button>' + syncChip() + '</div></div>';
 
-  if (evs.length > 1) {
+  var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1, recap: 1, notes: 1, info: 1 };
+  var ALLK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll" };
+  var NOPICK = { notes: 1, info: 1 };
+  if (evs.length > 1 && DD[S.tab] && S.tab !== "sched" && !NOPICK[S.tab]) {
+    var allOn = ALLK[S.tab] ? S[ALLK[S.tab]] !== false : false;
+    h += divPick(evs, allOn ? "all" : e.id, !!ALLK[S.tab]);
+  } else if (evs.length > 1 && S.tab !== "now" && !DD[S.tab]) {
     h += '<div class="evbar">' + evs.map(function (x) {
       return '<button class="evchip' + (x.id === e.id ? ' on' : '') + '" data-act="pickev" data-val="' + x.id + '">' +
         esc(typeName(x.eventTypeId)) + '<i>' + esc(shortWhen(x)) + '</i></button>';
     }).join('') + '</div>';
-  } else {
+  } else if (evs.length < 2) {
     h += '<div class="snap">' + esc(typeName(e.eventTypeId)) + ' · ' + esc(when(e)) + '</div>';
   }
 
@@ -466,41 +486,61 @@ function viewEvent() {
 }
 
 function tabNow(t, e, v) {
-  var h = "", crts = {}, pos = {};
-  TModel.master(t).forEach(function (r, i) { if (r.ev.id === e.id) { pos[r.m.id] = i; if (r.courtName) crts[r.m.id] = r.courtName; } });
-  var byPos = function (a, b) { return (pos[a.id] == null ? 1e9 : pos[a.id]) - (pos[b.id] == null ? 1e9 : pos[b.id]); };
-  v = Object.assign({}, v, {
-    live: v.live.slice().sort(byPos),
-    next: v.all.filter(function (m) { return m.status === "upcoming" && m.ready; }).sort(byPos).slice(0, 4),
-    done: v.done.slice().sort(byPos)
+  var h = "", evs = evsOf(t), cn = courtsOf(t);
+  var fd = S.nowDiv || "all", fc = S.nowCourt == null ? "all" : S.nowCourt;
+  if (fd !== "all" && !evs.some(function (x) { return x.id === fd; })) fd = "all";
+  if (fc !== "all" && cn[+fc] == null) fc = "all";
+  var multi = evs.length > 1;
+  var rows = TModel.master(t).filter(function (r) {
+    return (fd === "all" || r.ev.id === fd) && (fc === "all" || r.courtIdx === +fc);
   });
-  var find = function (name) { return (e.teams || []).filter(function (x) { return x.name === name; })[0]; };
-  var pl = function (name) { var x = find(name); return x ? players(x.players) : ""; };
+  var live = rows.filter(function (r) { return r.m.status === "live"; });
+  var next = rows.filter(function (r) { return r.m.status === "upcoming" && r.m.ready; }).slice(0, fc === "all" ? Math.max(4, cn.length) : 3);
+  var done = rows.filter(function (r) { return r.m.status === "done"; });
+  var pl = function (r, name) { var x = (r.ev.teams || []).filter(function (q) { return q.name === name; })[0]; return x ? players(x.players) : ""; };
+  var tm = function (r, name) { var p = pl(r, name); return esc(name) + (p ? '<span class="tmp">' + esc(p) + '</span>' : ''); };
+  var dv = function (r) { return multi && fd === "all" ? esc(typeName(r.ev.eventTypeId)) + ' · ' : ''; };
+  var act = function (r) { return 'data-act="scoreev" data-val="' + esc(r.ev.id) + '|' + esc(r.m.id) + '"'; };
+  if (multi || cn.length > 1) {
+    h += '<div class="nowf">';
+    if (multi) h += '<label><span>Division</span><select data-nowf="div"><option value="all">All divisions</option>' + evs.map(function (x) {
+      return '<option value="' + esc(x.id) + '"' + (fd === x.id ? ' selected' : '') + '>' + esc(typeName(x.eventTypeId)) + '</option>';
+    }).join('') + '</select></label>';
+    if (cn.length > 1) h += '<label><span>Court</span><select data-nowf="court"><option value="all">All courts</option>' + cn.map(function (c, i) {
+      return '<option value="' + i + '"' + (String(fc) === String(i) ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('') + '</select></label>';
+    h += '</div>';
+  }
   if (t.locked) h += '<div class="snap">Scoring locked — results are final</div>';
-  if (!v.live.length) {
-    h += '<div class="note"><div class="k">' + (v.done.length ? "Nothing on court" : "Not started") + '</div><p>' +
-      (t.locked ? "This tournament is finished." : "Tap any match to enter the score as it plays.") + '</p></div>';
+  var filtered = fd !== "all" || fc !== "all";
+  if (!live.length) {
+    h += '<div class="note"><div class="k">' + (done.length ? "Nothing on court" : "Not started") + '</div><p>' +
+      (t.locked ? "This tournament is finished." : filtered && !rows.length ? "No games match this filter." : "Tap any match to enter the score as it plays.") + '</p></div>';
   } else {
     h += '<div class="lbl">On court now</div>';
-    v.live.forEach(function (m) {
-      h += '<div class="live"><div class="top"><span>' + esc(gLabel(m)) + (crts[m.id] ? ' · ' + esc(crts[m.id]) : '') + '</span><span>' + TModel.fmtLabel(m.fmtKey) + '</span></div>' +
-        '<div class="row"><div class="tm">' + esc(m.teamA) + (pl(m.teamA) ? '<span class="tmp">' + esc(pl(m.teamA)) + '</span>' : '') + '</div><div class="sc">' + (m.multi ? m.winsA : m.scoreA) + '</div></div>' +
-        '<div class="row"><div class="tm">' + esc(m.teamB) + (pl(m.teamB) ? '<span class="tmp">' + esc(pl(m.teamB)) + '</span>' : '') + '</div><div class="sc">' + (m.multi ? m.winsB : m.scoreB) + '</div></div>' +
-        (t.locked ? '' : '<button class="act" data-act="score" data-val="' + m.id + '">Update score →</button>') + '</div>';
+    live.forEach(function (r) {
+      var m = r.m;
+      h += '<div class="live"><div class="top"><span>' + dv(r) + esc(gLabel(m)) + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</span><span>' + TModel.fmtLabel(m.fmtKey) + '</span></div>' +
+        '<div class="row"><div class="tm">' + tm(r, m.teamA) + '</div><div class="sc">' + (m.multi ? m.winsA : m.scoreA) + '</div></div>' +
+        '<div class="row"><div class="tm">' + tm(r, m.teamB) + '</div><div class="sc">' + (m.multi ? m.winsB : m.scoreB) + '</div></div>' +
+        (t.locked ? '' : '<button class="act" ' + act(r) + '>Update score →</button>') + '</div>';
     });
   }
-  if (v.next.length) {
+  if (next.length) {
     h += '<div class="lbl rule">Up next</div>';
-    v.next.forEach(function (m) {
-      var tag = t.locked ? 'div' : 'button', att = t.locked ? '' : ' data-act="score" data-val="' + m.id + '"';
-      h += '<' + tag + ' class="next"' + att + '><div><div class="no"><span class="nok">Game</span>#' + m.no + '</div><div class="cd">' + esc(shortStage(m)) + '</div>' + (crts[m.id] ? '<div class="cd crt">' + esc(crts[m.id]) + '</div>' : '') + '</div>' +
-        '<div><div class="t">' + esc(m.teamA) + (pl(m.teamA) ? '<span class="tmp">' + esc(pl(m.teamA)) + '</span>' : '') + '</div><div class="v">vs</div><div class="t">' + esc(m.teamB) + (pl(m.teamB) ? '<span class="tmp">' + esc(pl(m.teamB)) + '</span>' : '') + '</div></div></' + tag + '>';
+    next.forEach(function (r) {
+      var m = r.m, tag = t.locked ? 'div' : 'button', att = t.locked ? '' : ' ' + act(r);
+      h += '<' + tag + ' class="next"' + att + '><div><div class="no"><span class="nok">Game</span>#' + m.no + '</div><div class="cd">' + esc(shortStage(m)) + '</div>' +
+        (multi && fd === "all" ? '<div class="cd">' + esc(typeName(r.ev.eventTypeId)) + '</div>' : '') +
+        (r.courtName ? '<div class="cd crt">' + esc(r.courtName) + '</div>' : '') + '</div>' +
+        '<div><div class="t">' + tm(r, m.teamA) + '</div><div class="v">vs</div><div class="t">' + tm(r, m.teamB) + '</div></div></' + tag + '>';
     });
   }
-  if (v.done.length) {
+  if (done.length) {
     h += '<div class="lbl rule">Latest results</div>';
-    v.done.slice(-3).reverse().forEach(function (m) {
-      h += '<div class="res"><div><div class="k">' + esc(gLabel(m)) + '</div><div class="t">' + esc(m.teamA) + (pl(m.teamA) ? '<span class="tmp">' + esc(pl(m.teamA)) + '</span>' : '') + '</div><div class="t">' + esc(m.teamB) + (pl(m.teamB) ? '<span class="tmp">' + esc(pl(m.teamB)) + '</span>' : '') + '</div></div>' +
+    done.slice(-3).reverse().forEach(function (r) {
+      var m = r.m;
+      h += '<div class="res"><div><div class="k">' + dv(r) + esc(gLabel(m)) + (r.courtName ? ' · ' + esc(r.courtName) : '') + '</div><div class="t">' + tm(r, m.teamA) + '</div><div class="t">' + tm(r, m.teamB) + '</div></div>' +
         '<div class="s"><div style="opacity:0">·</div><div>' + (m.multi ? m.winsA : m.scoreA) + '</div><div>' + (m.multi ? m.winsB : m.scoreB) + '</div></div></div>';
     });
   }
@@ -526,17 +566,21 @@ function viewHelp() {
   var sec = function (title, body) { return '<div class="lbl rule">' + esc(title) + '</div><div class="hlpbox">' + body + '</div>'; };
   h += '<div class="hlpbox intro">Everything works from your phone \u2014 no login, no app to install. Players need no passcode. Scorekeepers use the tournament\u2019s <b>results passcode</b>; everything else needs the <b>organizer passcode</b>.</div>';
   h += sec("Finding your tournament", '<p>The home screen lists every open tournament. Tap one to open it. Past tournaments are under <b>Archived</b>, newest first.</p>' +
-    '<p>If a tournament has more than one event (e.g. Men\u2019s Doubles and Mixed), the chips at the top of the screen switch between them.</p>');
+    '<p>If a tournament has more than one division (e.g. Men\u2019s Doubles and Mixed), the chips at the top of the screen switch between them.</p>');
   h += sec("Tournament formats", '<ul class="hlplist">' +
     '<li><b>Pool play</b> \u2014 teams play a round robin in pools; the top teams can advance to a knockout bracket.</li>' +
     '<li><b>Single elimination</b> \u2014 a straight knockout bracket. Lose once and you\u2019re out. There may be a third-place match.</li>' +
     '<li><b>Individual round robin</b> \u2014 you register alone. Each round you get a different partner and opponents, and you\u2019re ranked on your own results.</li></ul>');
-  h += sec("Registering", '<p>On the <b>Teams</b> tab (<b>Players</b> in individual round robin), if an event has room you\u2019ll see a registration box. Enter your name \u2014 plus your partner and team name for doubles \u2014 and tap <b>Register</b>. No passcode needed.</p>' +
-    '<p>Once the event is full, the box becomes a <b>Waitlist</b>. You\u2019re listed by position (#1, #2\u2026) and moved in, in order, if a spot opens. If registration is closed, the box doesn\u2019t appear.</p>' +
+  h += sec("Registering", '<p>On the <b>Teams</b> tab (<b>Players</b> in individual round robin), if a division has room you\u2019ll see a registration box. Enter your name \u2014 plus your partner and team name for doubles \u2014 and tap <b>Register</b>. No passcode needed.</p>' +
+    '<p>Once the division is full, the box becomes a <b>Waitlist</b>. You\u2019re listed by position (#1, #2\u2026) and moved in, in order, if a spot opens. If registration is closed, the box doesn\u2019t appear.</p>' +
     '<p>Made a typo? Ask the tournament director \u2014 corrections need the organizer passcode.</p>');
+  h += sec("Signing the waiver", '<p>If the tournament requires a waiver, <b>every player signs their own</b> \u2014 partners sign separately. Right after you register, the waiver opens automatically; when you\u2019re done, tap <b>Sign for [partner]</b> to hand the phone over.</p>' +
+    '<p>You can also sign any time from the <b>Sign waiver</b> button on the Teams tab, or from the waiver link the director sends. Pick your name, enter your email, phone and an emergency contact, type your full name as your signature and tick <b>I agree</b>.</p>' +
+    '<p>Under 18? Choose <b>Under 18</b> \u2014 a parent or legal guardian must sign. On the Teams tab, a \u2713 next to a name means signed; a <b>waiver</b> tag means still to sign. Your contact details are only visible to the director.</p>');
   h += sec("The tabs", '<ul class="hlplist">' +
     '<li><b>Now</b> \u2014 games on court, what\u2019s up next with its court, and the latest results. Your first stop during play.</li>' +
     '<li><b>Order</b> \u2014 the full running order across every court, with status (<b>Open</b> / <b>Live</b> / <b>Finished</b>). Search your name, then tap <b>Apply</b>; <b>Reset</b> shows everyone again.</li>' +
+    '<li><b>Teams</b> \u2014 every entry and its players, waiver status, registration and waitlist.</li>' +
     '<li><b>Groups</b> \u2014 pool standings (wins, losses, point differential) and every pool game. Highlighted rows are advancing.</li>' +
     '<li><b>Bracket</b> \u2014 the knockout stage, including the third-place match if there is one. The champion is announced once the final is played.</li>' +
     '<li><b>Rounds</b> and <b>Standings</b> (individual round robin) \u2014 who you play with and against each round, plus who sits out. Players are ranked by wins, then losses, then point differential, then points won. It says \u201cleading so far\u201d until every game is scored, then shows 1st, 2nd and 3rd.</li>' +
@@ -544,44 +588,22 @@ function viewHelp() {
     '<li><b>Say</b> \u2014 leave a comment for everyone at the event. No passcode needed. The tournament director is emailed a copy.</li>' +
     '<li><b>Info</b> \u2014 date and time, venue address (tap it for Google Maps), contact phone and email (tap to call or write), and entry fee.</li></ul>' +
     '<p>Formats only show the tabs they use. Pool play without a knockout has no Bracket, and single elimination has no Groups.</p>');
-  h += sec("Getting there on time", '<p>Games don\u2019t start at fixed times \u2014 they run in the order shown on the Order tab as courts free up. Keep an eye on <b>Up next</b> on the Now tab so you\u2019re ready when your court opens.</p>');
+  h += sec("Order of play", '<p>Games don\u2019t start at fixed times \u2014 they run in the order shown on the Order tab as courts free up. Keep an eye on <b>Up next</b> on the Now tab so you\u2019re ready when your court opens.</p>' +
+    '<p>With several divisions, the order is <b>balanced automatically</b>: each round of courts is shared between divisions so they all move forward at the same pace, and nobody is scheduled on two courts at once or, where possible, two games in a row. All pool play comes first, then each knockout round, third place and finals.</p>');
   h += sec("Entering results (scorekeepers)", '<p>Tap a game and enter the scores. When asked, enter the tournament\u2019s 4-digit <b>results passcode</b>, which the organizer gives you. It works for this tournament only, and your phone remembers it until you close the browser.</p>' +
-    '<p>To fix a score, open the game again, change it and save. To undo a game, clear both scores. The results passcode can\u2019t change setup, registration, the draw or the order of play.</p>');
+    '<p>To fix a score, open the game again, change it and save. To undo a game, clear both scores. The results passcode can\u2019t change setup, registration, the draw, waivers or the order of play.</p>');
   h += sec("Organizers", '<p>The organizer passcode unlocks everything:</p><ul class="hlplist">' +
-    '<li><b>Create / Edit setup</b> \u2014 step 1 has the tournament name, director, dates and times, courts, registration on/off, results passcode, address (street, city, state, zip), contact phone and email. Steps 2\u20133 set up the events and entries.</li>' +
+    '<li><b>Create / Edit setup</b> \u2014 step 1 has the tournament name, director, dates and times, courts, registration on/off, results passcode, player waiver, address (street, city, state, zip), contact phone and email. Steps 2\u20133 set up the divisions and entries.</li>' +
     '<li><b>Tournament directors</b> \u2014 keep a master list (first name, last name, email) with <b>Manage directors</b> at the top of tournament setup. In setup, pick the director from the list, or tap <b>+ Add a new tournament director</b> to add one without leaving setup.</li>' +
-    '<li><b>Event types</b> \u2014 in step 2, pick each event\u2019s type from the list, or tap <b>+ Add event type</b> to create one without leaving setup.</li>' +
+    '<li><b>Event types</b> \u2014 in step 2, pick each division\u2019s type from the list, or tap <b>+ Add event type</b> to create one without leaving setup.</li>' +
     '<li><b>Results passcode</b> \u2014 4 digits, different from the organizer passcode. Leave it blank so only the organizer can enter scores.</li>' +
+    '<li><b>Player waiver</b> \u2014 switch it on in step 1. A standard pickleball waiver is pre-filled (assumption of risk, release, medical, rules, photo release, minors); edit it as needed and have it reviewed for your state. <b>Restore standard text</b> brings back the default.</li>' +
+    '<li><b>Waiver records</b> \u2014 from the \u22ef menu or the Teams tab. See who hasn\u2019t signed, every signature with contact and emergency details, and the date and time. Mark <b>Paper</b> for a paper waiver signed at the desk, or <b>Reset</b> to let a player sign again. <b>Copy link</b> to send players the waiver, <b>Download CSV</b> or <b>Print</b>.</li>' +
+    '<li><b>Teams & players by division</b> \u2014 from the \u22ef menu (or <b>Printable team list</b> on the Teams tab). Every team and its players grouped by division and pool, with waiver status. Switch between all divisions or one, then <b>Print</b>.</li>' +
     '<li><b>Individual round robin</b> \u2014 set the rounds and games per player, then tap <b>Draw matches</b>. If players change, <b>Reshuffle</b> clears all scores and redraws.</li>' +
-    '<li><b>Manage</b> \u2014 edit entries and pools, move people off the waitlist, number the games, reorder play, print entry lists, and share invitations.</li>' +
+    '<li><b>Manage</b> \u2014 edit entries and pools, move people off the waitlist, number the games, reorder play (or rebuild the balanced order), and share invitations.</li>' +
     '<li><b>Tournament menu (\u22ef)</b> \u2014 duplicate, set as default, lock/unlock, or archive.</li></ul>' +
     '<p>A <b>Sync</b> or <b>Retry</b> badge at the top means changes are saving or the connection dropped. No badge means you\u2019re up to date.</p>');
-  h += '<div class="pad"></div>';
-  return h;
-}
-
-// ---- printable team / player list ------------------------------------------
-function viewHelp() {
-  var h = '<div class="hd noprint"><button class="back" data-act="backhelp">‹</button>' +
-    '<div class="hdmain"><h1>Player guide</h1><div class="sub">Using the tournament app</div></div></div>';
-  var sec = function (title, body) { return '<div class="lbl rule">' + esc(title) + '</div><div class="hlpbox">' + body + '</div>'; };
-  h += '<div class="hlpbox intro">Everything here works from your phone, with no login and no app to install — just this page. This guide covers what you can do as a player. Anything needing an organizer passcode is handled by the tournament director.</div>';
-  h += sec("Finding your tournament", '<p>The home screen lists every open tournament. Tap one to see its events — dates, times and entry fee are on the info line at the top.</p>' +
-    '<p>If a tournament has more than one event (e.g. Men\u2019s Doubles and Mixed), a row of chips lets you switch between them at the top of the event screen.</p>');
-  h += sec("Registering", '<p>On the <b>Teams</b> tab, if an event still has room, you\u2019ll see a registration box: enter your team/entry name, your name and your partner\u2019s name (doubles) and tap <b>Register</b>. No passcode needed \u2014 you go straight into the draw and the emptiest pool.</p>' +
-    '<p>Made a typo? Ask the tournament director \u2014 name and pool corrections need the organizer passcode.</p>');
-  h += sec("Joining the waitlist", '<p>Once an event fills up, the registration box turns into a <b>Waitlist</b> box. Join the same way \u2014 no passcode, nothing to pay yet. You\u2019ll be listed by position (#1, #2\u2026).</p>' +
-    '<p>If a spot opens, the organizer moves the next name on the list into the draw, in order.</p>');
-  h += sec("The Now tab", '<p>Your first stop during play. It shows:</p><ul class="hlplist">' +
-    '<li><b>On court now</b> \u2014 live matches with running scores.</li>' +
-    '<li><b>Up next</b> \u2014 the matches coming up, with the court assignment so you know where to head.</li>' +
-    '<li><b>Latest results</b> \u2014 the most recent finished matches.</li></ul>' +
-    '<p>Each team line shows the players\u2019 names, so it\u2019s easy to call the right people when it\u2019s their turn.</p>');
-  h += sec("The Groups tab", '<p>Standings for each pool \u2014 wins, losses and point differential \u2014 plus every pool match and its score. Highlighted rows are the teams currently advancing to the knockout stage.</p>');
-  h += sec("The Bracket tab", '<p>The knockout stage once pools are done: semifinals, third place and the final. Seeds and scores fill in as results come in; the champion is announced at the top once the final is played.</p>');
-  h += sec("The Order tab", '<p>The full running order across every court for the whole tournament, in the sequence matches will be played. Each row shows the event, stage, status (<b>Open</b> / <b>Live</b> / <b>Finished</b>) and its assigned court.</p>' +
-    '<p>Use the search box to jump straight to your team or player name, then tap <b>Apply</b> (or press Enter). <b>Reset</b> clears it and shows everyone again.</p>');
-  h += sec("Getting there on time", '<p>Matches don\u2019t start at fixed times \u2014 they run in the order shown on the Order tab, as courts free up. Keep an eye on <b>Up next</b> on the Now tab so you\u2019re ready when your court opens up.</p>');
   h += '<div class="pad"></div>';
   return h;
 }
@@ -600,8 +622,7 @@ function viewRoster() {
     '<div class="hdmain"><h1>Teams by division</h1><div class="sub">' + esc(scope) + '</div></div></div>';
   h += '<div class="fnote top noprint">Every team and its players, grouped by division and pool. Print it for the registration desk.</div>';
   if (evs.length > 1) {
-    h += '<div class="gfilter noprint"><button class="gfb' + (all ? ' on' : '') + '" data-act="rosall" data-val="1">All divisions</button>' +
-      '<button class="gfb' + (all ? '' : ' on') + '" data-act="rosall" data-val="0">' + esc(typeName(cur && cur.eventTypeId)) + ' only</button></div>';
+    h += '<div class="noprint">' + divPick(evs, all ? "all" : (cur && cur.id), true).replace('data-divpick="1"', 'data-divpick="ros"') + '</div>';
   }
   h += '<div class="facts noprint"><button class="fbtn ghost" data-act="backroster">Back</button><button class="fbtn" data-act="doprint">Print</button></div>';
 
@@ -627,7 +648,7 @@ function viewRoster() {
         k++;
         h += '<div class="rrow"><div class="rn">' + k + '</div>' +
           '<div class="rt">' + esc(q.name) + '</div>' +
-          '<div class="rp">' + esc(players(q.players) || '—') + '</div>' +
+          '<div class="rp">' + (q.players && q.players.length ? wvNames(t, q.players) : '—') + '</div>' +
           '<div class="rc">Paid ____</div></div>';
       });
     }
@@ -690,6 +711,14 @@ function viewPrint() {
   return h;
 }
 
+// Division dropdown used on Order / Groups / Bracket / Teams.
+function divPick(evs, sel, withAll) {
+  return '<div class="nowf"><label><span>Division</span><select data-divpick="1">' +
+    (withAll ? '<option value="all"' + (sel === "all" ? ' selected' : '') + '>All divisions</option>' : '') +
+    evs.map(function (x) { return '<option value="' + esc(x.id) + '"' + (sel === x.id ? ' selected' : '') + '>' + esc(typeName(x.eventTypeId)) + '</option>'; }).join('') +
+    '</select></label></div>';
+}
+
 // ---- court order (all events, one sequence) --------------------------------
 function tabSched(t, cur, v) {
   var full = TModel.master(t), evs = evsOf(t), all = S.schedAll !== false;
@@ -698,8 +727,7 @@ function tabSched(t, cur, v) {
   var h = '<div class="bar"><h2>Court order</h2><div class="meta">' + played + ' of ' + list.length + ' played</div></div>';
   h += '<div class="fnote top">Every event shares the same courts, so this is the single running order for the whole tournament. Numbers are the tournament-wide court position. Move a match up or down to change the sequence — organizer passcode required.</div>';
   if (evs.length > 1) {
-    h += '<div class="gfilter"><button class="gfb' + (all ? ' on' : '') + '" data-act="schedall" data-val="1">All events</button>' +
-      '<button class="gfb' + (all ? '' : ' on') + '" data-act="schedall" data-val="0">' + esc(typeName(cur.eventTypeId)) + ' only</button></div>';
+    h += divPick(evs, all ? "all" : cur.id, true);
   }
   var q = S.schedQ || "";
   h += '<div class="qfilter"><input type="text" data-field="schedQ" value="' + esc(q) + '" placeholder="Find a team or player…">' +
@@ -757,10 +785,6 @@ function tabSched(t, cur, v) {
 function tabGroups(t, e, v) {
   var evs = evsOf(t), all = S.grpAll !== false;
   var h = "";
-  if (evs.length > 1) {
-    h += '<div class="gfilter"><button class="gfb' + (all ? ' on' : '') + '" data-act="grpall" data-val="1">All events</button>' +
-      '<button class="gfb' + (all ? '' : ' on') + '" data-act="grpall" data-val="0">' + esc(typeName(e.eventTypeId)) + ' only</button></div>';
-  }
   var show = (all ? evs : [e]);
   show.forEach(function (x) {
     var xv = x.id === e.id ? v : TModel.build(x);
@@ -797,6 +821,20 @@ function advances(e, v, poolIndex, pos) {
 }
 
 function tabBracket(t, e, v) {
+  var evs = evsOf(t);
+  if (evs.length < 2 || S.brkAll === false) return tabBracketOne(t, e, v);
+  var list = evs.filter(function (x) { return x.format === "elim" || (x.format !== "mixer" && x.knockout); });
+  if (!list.length) return '<div class="empty">No division has a bracket.</div><div class="pad"></div>';
+  var h = "";
+  list.forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    var body = tabBracketOne(t, x, xv).split('<div class="pad"></div>').join('');
+    if (x.id !== e.id) body = body.split('data-act="score" data-val="').join('data-act="scoreev" data-val="' + x.id + '|');
+    h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + xv.done.length + ' of ' + xv.scheduled + ' played</span></div>' + body;
+  });
+  return h + '<div class="pad"></div>';
+}
+function tabBracketOne(t, e, v) {
   if (e.format === "elim") return tabElim(t, e, v);
   var ko = v.ko;
   if (!ko) return '<div class="bar"><h2>Knockout</h2></div><div class="empty">This event is pool play only — the winner is top of the table.</div>';
@@ -1109,13 +1147,30 @@ function tabStandings(t, e, v) {
   return h + mixTable(v.mix.table, v.mix.finished) + '<div class="pad"></div>';
 }
 function tabTeams(t, e, v) {
+  var evs = evsOf(t);
+  if (evs.length < 2 || S.teamsAll === false) return tabTeamsOne(t, e, v, false);
+  var h = wvBar(t);
+  if (!t.locked && t.regActive !== false) h += '<div class="note"><div class="k">Want to play?</div><p>Pick your division in the list above to register or join the waitlist.</p></div>';
+  evs.forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    var n = (x.teams || []).length, cap = x.maxTeams || 0;
+    h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + n + (cap ? ' of ' + cap : '') + (evSingle(x) ? ' players' : ' teams') + '</span></div>';
+    h += tabTeamsOne(t, x, xv, true);
+  });
+  h += '<button class="fbtn ghost wide" data-act="openroster">⎙ Printable team list</button>';
+  h += '<div class="empty small">Organizers: pick a division to edit, move or remove entries.</div>';
+  return h + '<div class="pad"></div>';
+}
+function tabTeamsOne(t, e, v, ro) {
   var single = evSingle(e);
   var n = (e.teams || []).length, cap = e.maxTeams || 0;
   var open = e.regOpen !== false && !t.locked && t.regActive !== false && (!cap || n < cap);
-  var h = '<div class="bar"><h2>' + (single ? 'Players' : 'Teams') + '</h2><div class="meta">' + n + (cap ? ' of ' + cap : '') + (e.format === "mixer" ? ' · individual' : ' · ' + e.poolCount + (e.format === "elim" ? ' bracket' : ' pool') + (e.poolCount > 1 ? 's' : '')) + '</div></div>';
-  if (t.regActive === false) h += '<div class="empty small">Registration is currently closed for this tournament.</div>';
+  if (ro) t = Object.assign({}, t, { locked: true });
+  var h = ro ? '' : '<div class="bar"><h2>' + (single ? 'Players' : 'Teams') + '</h2><div class="meta">' + n + (cap ? ' of ' + cap : '') + (e.format === "mixer" ? ' · individual' : ' · ' + e.poolCount + (e.format === "elim" ? ' bracket' : ' pool') + (e.poolCount > 1 ? 's' : '')) + '</div></div>';
+  if (!ro && t.regActive === false) h += '<div class="empty small">Registration is currently closed for this tournament.</div>';
+  if (!ro) h += wvBar(t);
 
-  if (open) {
+  if (ro) {} else if (open) {
     h += '<div class="regbox"><div class="regh">Register for ' + esc(typeName(e.eventTypeId)) + '</div>' +
       '<div class="regsub">' + esc(when(e)) + ' · no passcode needed' + (cap ? ' · ' + (cap - n) + ' place' + (cap - n === 1 ? '' : 's') + ' left' : '') + '</div>' +
       (t.fee ? '<div class="regfee">Entry fee · <b>' + esc(t.fee) + '</b></div>' : '') +
@@ -1136,7 +1191,7 @@ function tabTeams(t, e, v) {
   }
 
   if (!n) {
-    h += '<div class="empty">Nobody has entered yet.</div><div class="pad"></div>';
+    h += '<div class="empty' + (ro ? ' small' : '') + '">Nobody has entered yet.</div>' + (ro ? '' : '<div class="pad"></div>');
     return h;
   }
   var idxOf = {};
@@ -1146,7 +1201,7 @@ function tabTeams(t, e, v) {
     (v.mix ? v.mix.table : []).forEach(function (r) { recOf[r.player] = r; });
     (e.teams || []).forEach(function (x, i) {
       var pn = (x.players || [])[0] || x.name, r = recOf[pn];
-      h += '<div class="team"><div><div class="n">' + esc(pn) + '</div>' + (r && r.g ? '<div class="p">' + r.g + ' played · ' + r.pf + '\u2013' + r.pa + ' points</div>' : '') + '</div>' +
+      h += '<div class="team"><div><div class="n">' + wvNames(t, [pn]) + '</div>' + (r && r.g ? '<div class="p">' + r.g + ' played · ' + r.pf + '\u2013' + r.pa + ' points</div>' : '') + '</div>' +
         '<div class="r">' + (r && r.g ? r.rec : '') + '</div>' +
         (t.locked ? '' : '<button class="tedit" data-act="editteam" data-val="' + i + '">Edit</button>') + '</div>';
     });
@@ -1157,7 +1212,7 @@ function tabTeams(t, e, v) {
       if (!inB.length) continue;
       if (pcB > 1) h += '<div class="lbl" style="color:var(--green)">Bracket ' + TModel.POOL_LETTERS[bi] + '</div>';
       inB.forEach(function (x) {
-        h += '<div class="team"><div><div class="n">' + esc(x.name) + '</div><div class="p">' + esc(players(x.players)) + '</div></div>' +
+        h += '<div class="team"><div><div class="n">' + esc(x.name) + '</div><div class="p">' + wvNames(t, x.players) + '</div></div>' +
           '<div class="r"></div>' +
           (t.locked ? '' : '<button class="tedit" data-act="editteam" data-val="' + idxOf[x.name] + '">Edit</button>') + '</div>';
       });
@@ -1166,12 +1221,13 @@ function tabTeams(t, e, v) {
     v.tables.forEach(function (rows, pi) {
       if (v.tables.length > 1) h += '<div class="lbl" style="color:var(--green)">Group ' + L(pi) + '</div>';
       rows.forEach(function (r) {
-        h += '<div class="team"><div><div class="n">' + esc(r.team) + '</div><div class="p">' + esc(players(r.players)) + '</div></div>' +
+        h += '<div class="team"><div><div class="n">' + esc(r.team) + '</div><div class="p">' + wvNames(t, r.players) + '</div></div>' +
           '<div class="r">' + r.rec + '</div>' +
           (t.locked ? '' : '<button class="tedit" data-act="editteam" data-val="' + idxOf[r.team] + '">Edit</button>') + '</div>';
       });
     });
   }
+  if (ro) { var wq = e.waitlist || []; if (wq.length) h += '<div class="lbl">Waitlist · ' + wq.length + ' waiting</div>' + wq.map(function (w, i) { return '<div class="team"><div><div class="n">' + esc(w.name) + '</div><div class="p">' + esc(players(w.players) || '—') + '</div></div><div class="r">#' + (i + 1) + '</div></div>'; }).join(''); return h; }
   h += waitList(t, e, single, n, cap);
   h += '<button class="fbtn ghost wide" data-act="openroster">⎙ Printable ' + (single ? 'player' : 'team') + ' list</button>';
   h += '<div class="empty small">Organizers: tap <b>Edit</b> on any entry to correct names, move it to another pool or remove it — passcode required.</div>';
@@ -1199,6 +1255,18 @@ function waitList(t, e, single, n, cap) {
 }
 
 function tabRecap(t, e, v) {
+  var evs = evsOf(t);
+  if (evs.length < 2 || S.recapAll === false) return tabRecapOne(t, e, v);
+  var h = "";
+  evs.forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    var body = tabRecapOne(t, x, xv).split('<div class="pad"></div>').join('');
+    if (x.id !== e.id) body = body.split('data-act="score" data-val="').join('data-act="scoreev" data-val="' + x.id + '|');
+    h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + xv.done.length + ' of ' + xv.scheduled + ' played</span></div>' + body;
+  });
+  return h + '<div class="pad"></div>';
+}
+function tabRecapOne(t, e, v) {
   var h = '<div class="bar"><h2>Recap</h2><div class="meta">' + v.done.length + ' of ' + v.scheduled + ' matches</div></div>';
   if (!v.done.length) return h + '<div class="empty">Nothing to recap yet. As matches are scored, this page fills in with the podium, the numbers and the standings.</div>';
   var names = {};
@@ -1296,7 +1364,8 @@ function noteWhen(ms) {
     d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 function tabNotes(t, e, v) {
-  var notes = (t.notes || []).slice().sort(function (x, y) { return y.at - x.at; });
+  var evs = evsOf(t), nAll = true;
+  var notes = (t.notes || []).filter(function (n) { return nAll || !n.ev || n.ev === e.id; }).sort(function (x, y) { return y.at - x.at; });
   var h = '<div class="bar"><h2>Say something</h2><div class="meta">' + notes.length + (notes.length === 1 ? ' comment' : ' comments') + '</div></div>';
   h += '<div class="fnote top">Suggestions, thanks, gripes about the heat — anything you want the organizers to read. No passcode needed.</div>';
   h += '<div class="fsec"><label>Your name</label><input type="text" data-note="who" value="' + esc(S.note.who) + '" placeholder="Who is this?" maxlength="40"></div>';
@@ -1307,7 +1376,8 @@ function tabNotes(t, e, v) {
   } else {
     h += '<div class="lbl rule">What people are saying</div>';
     notes.forEach(function (n) {
-      h += '<div class="cmt"><div class="chead"><span class="cwho">' + esc(n.who) + '</span><span class="cat">' + esc(noteWhen(n.at)) + '</span></div>' +
+      var nev = n.ev && evs.length > 1 ? evs.filter(function (x) { return x.id === n.ev; })[0] : null;
+      h += '<div class="cmt"><div class="chead"><span class="cwho">' + esc(n.who) + (nev ? ' <span class="chip ev">' + esc(typeName(nev.eventTypeId)) + '</span>' : '') + '</span><span class="cat">' + esc(noteWhen(n.at)) + '</span></div>' +
         '<p>' + esc(n.text) + '</p>' +
         (S.unlocked ? '<button class="cdel" data-act="delnote" data-val="' + n.id + '">Remove</button>' : '') + '</div>';
     });
@@ -1320,24 +1390,28 @@ function tabInfo(t, e, v) {
   var counts = v.tables.map(function (r, i) { return r.length + ' in ' + L(i); });
   var evs = evsOf(t);
   var h = '<div class="bar"><h2>Format &amp; rules</h2></div>';
-  h += sec("This tournament", esc(t.name) + ' — ' + esc(when(t)) + '. ' + evs.length + ' event' + (evs.length === 1 ? '' : 's') + ' on the programme.' +
+  h += sec("This tournament", esc(t.name) + ' — ' + esc(when(t)) + '. ' + evs.length + ' division' + (evs.length === 1 ? '' : 's') + ' on the programme.' +
     (t.director ? ' Tournament director: <b>' + esc(t.director) + '</b>' + (directorOf(t.directorId) && directorOf(t.directorId).email ? ' (<a href="mailto:' + esc(directorOf(t.directorId).email) + '">' + esc(directorOf(t.directorId).email) + '</a>)' : '') + '.' : ''));
   if (fullAddress(t) || t.phone || t.email) h += sec("Venue &amp; contact", contactHtml(t));
   h += sec("Registration fee", t.fee
     ? '<b>' + esc(t.fee) + '</b>, payable to the Tournament Organization.'
     : 'No entry fee for this tournament.');
   h += '<button class="fbtn ghost wide" data-act="invite" data-val="' + t.id + '">✉ Generate invitation image</button>';
-  h += '<div class="lbl rule">Events</div>';
+  h += '<div class="lbl rule">Divisions</div>';
   evs.forEach(function (x) {
     var xv = TModel.build(x);
-    h += '<div class="erow' + (x.id === e.id ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
+    h += '<div class="erow' + (x.id === e.id && evs.length < 2 ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
       '<div class="ed">' + esc(when(x)) + '</div>' +
       '<div class="ed">' + (x.teams || []).length + (evSingle(x) ? ' players' : ' teams') + ' · ' + x.poolCount + (x.format === "elim" ? ' bracket' : ' pool') + (x.poolCount > 1 ? 's' : '') +
       ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? 'single elimination' : (x.knockout ? 'knockout' : 'pool play only')) +
       (x.regOpen !== false && !t.locked ? ' · <b style="color:var(--green)">entries open</b>' : '') + '</div></div>' +
       '<div class="ep">' + xv.done.length + '/' + xv.scheduled + '</div></div>';
   });
-  h += sec("This event", esc(typeName(e.eventTypeId)) + ' — ' + esc(when(e)) + '. ' +
+  var infoAll = evs.length > 1;
+  var evBlock = function (e, v) {
+    var single = evSingle(e), counts = v.tables.map(function (r, i) { return r.length + ' in ' + L(i); });
+    var h = "";
+  h += sec("This division", esc(typeName(e.eventTypeId)) + ' — ' + esc(when(e)) + '. ' +
     (e.teams || []).length + ' ' + (single ? 'players' : 'teams') +
     (e.format === "mixer"
       ? ' playing individually over ' + (e.mixRounds || 6) + ' rounds: ' + (e.mixGames || 5) + ' games each, partners and opponents drawn at random every round.'
@@ -1360,6 +1434,15 @@ function tabInfo(t, e, v) {
     ? 'Single elimination — lose once and you\u2019re out. Byes go to the top seeds when a bracket isn\u2019t a clean power of two.'
     : knockoutBlurb({ knockout: e.knockout, poolCount: v.tables.length, thirdPlace: !!(v.ko && v.ko.bronze) }) +
     ' Ties break on head-to-head, then point differential, then points scored.');
+    h += '</div>';
+    return h;
+  };
+  (infoAll ? evs : [e]).forEach(function (x) {
+    var xv = x.id === e.id ? v : TModel.build(x);
+    if (infoAll) h += '<div class="gevhead"><span class="chip ev">' + esc(typeName(x.eventTypeId)) + '</span><span>' + esc(when(x)) + '</span></div>';
+    h += evBlock(x, xv);
+  });
+  h += '<div class="lbl rule">Rules</div><div class="secwrap">';
   h += sec("Serving", 'Underhand only — contact below the navel, paddle head below the wrist. Drop serves allowed. The serve must clear the kitchen and land in the diagonal court; the NVZ line is a fault. No lets. Two-bounce rule: the return and the third shot must both bounce before anyone volleys.');
   h += sec("Kitchen", 'No volleying in or touching the non-volley zone line. Momentum carrying you in after a volley is a fault, even after the ball is dead. Enter freely for a bounced ball — just exit before your next volley.');
   h += sec("Line calls", 'Players call their own lines; a ball touching the line is in. Any doubt goes to the opponent. If the teams disagree, the call of the side where the ball landed stands — no replay.');
@@ -1488,6 +1571,8 @@ function render() {
   if (S.screen === "home") h = viewHome();
   else if (S.screen === "print") h = viewPrint();
   else if (S.screen === "roster") h = viewRoster();
+  else if (S.screen === "waiver") h = viewWaiver();
+  else if (S.screen === "waivers") h = viewWaivers();
   else if (S.screen === "help") h = viewHelp();
   else if (S.screen === "invite") h = viewInvite();
   else if (S.screen === "types") h = viewTypes();
