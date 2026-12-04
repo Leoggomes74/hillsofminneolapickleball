@@ -294,8 +294,12 @@ function syncCourts(f) {
   f.courtNames = out;
   (f.events || []).forEach(function (e) { e.courts = (e.courts || []).filter(function (c) { return c < n; }); });
 }
+function formSig(f) {
+  if (!f) return "";
+  return JSON.stringify(f, function (k, v) { return k === "tab" || k === "step" || k === "error" || k === "saving" ? undefined : v; });
+}
 function openNew() {
-  needPin(function () { S.form = blankForm(); S.screen = "new"; window.scrollTo(0, 0); render(); });
+  needPin(function () { S.form = blankForm(); S.formSnap = formSig(S.form); S.screen = "new"; window.scrollTo(0, 0); render(); });
 }
 function openEdit(id) {
   needPin(function () {
@@ -327,6 +331,7 @@ function openEdit(id) {
       step: 1, error: ""
     };
     if (!S.form.events.length) { S.form.events = [blankEvent()]; syncTeamRows(S.form.events[0]); }
+    S.formSnap = formSig(S.form);
     S.screen = "edit"; S.menu = null; window.scrollTo(0, 0); render();
   });
 }
@@ -738,7 +743,9 @@ document.addEventListener("click", function (e) {
 
   if (act === "ftab" && S.form) { S.form.tab = val; S.form.step = 1; S.form.error = ""; return render(); }
   if (act === "step") { S.form.step = parseInt(val, 10); S.form.error = ""; window.scrollTo(0, 0); return render(); }
-  if (act === "formcancel") { S.form = null; S.screen = S.tourId ? "event" : "home"; return render(); }
+  if (act === "formcancel") {
+    if (S.form && S.formSnap && formSig(S.form) !== S.formSnap && !window.confirm("Discard unsaved changes?")) return;
+    S.form = null; S.formSnap = null; S.screen = S.tourId ? "event" : "home"; return render(); }
   if (act === "formsubmit") return submitForm();
   if (act === "addev") {
     var used = {}; S.form.events.forEach(function (x) { used[x.eventTypeId] = 1; });

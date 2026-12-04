@@ -373,8 +373,7 @@ function viewForm() {
     }).join('') + '</div>';
     h += G[T] || "";
     if (f.error) h += '<div class="ferr">' + esc(f.error) + '</div>';
-    h += '<div class="facts"><button class="fbtn ghost" data-act="formcancel">Cancel</button>' +
-      '<button class="fbtn ghost" data-act="step" data-val="3">Entries →</button>' +
+    h += '<div class="facts"><button class="fbtn ghost" data-act="step" data-val="3">Entries →</button>' +
       '<button class="fbtn" data-act="formsubmit">' + (f.mode === "new" ? "Create tournament" : "Save changes") + '</button></div>';
   } else {
     h += '<div class="fnote top">Optional — leave an event empty and players will register themselves. Tap a pool letter to move an entry.</div>';
