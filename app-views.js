@@ -202,20 +202,37 @@ function viewForm() {
   var fmtOpts = TModel.FORMAT_KEYS.map(function (k) { return [k, TModel.FORMATS[k].label]; });
   var typeOpts = types().map(function (x) { return [x.id, x.name]; });
   var h = '<div class="hd"><button class="back" data-act="formcancel">‹</button><div class="hdmain"><h1>' +
-    (f.mode === "new" ? "New tournament" : "Edit setup") + '</h1><div class="sub">Step ' + f.step + ' of 3 · ' +
-    (f.step === 1 ? "Tournament" : f.step === 2 ? "Event types" : "Entries") + '</div></div></div>';
+    (f.mode === "new" ? "New tournament" : "Edit setup") + '</h1><div class="sub">' + (f.step === 3 ? "Entries" : esc(f.name || "Tournament setup")) + '</div></div></div>';
 
-  if (f.step === 1) {
-    h += '<div class="facts" style="margin:14px 0 0;grid-template-columns:1fr 1fr;display:grid"><button type="button" class="fbtn ghost" data-act="opentypes">⚙ Manage event types</button><button type="button" class="fbtn ghost" data-act="opendirs">👤 Manage directors</button></div>';
-    h += '<div class="fnote top">Master data for the whole tournament. Each event type you add next carries its own date, pools, format and roster — and can be left empty for players to register themselves.</div>';
+  if (f.step !== 3) {
+    var TABS = [["general", "General"], ["venue", "Venue & contact"], ["reg", "Registration"], ["courts", "Courts & order"], ["div", "Divisions"]];
+    var T = f.tab || "general", G = {};
+    var _h = h; h = "";
     h += '<div class="fsec"><label>Tournament name</label><input type="text" data-field="name" value="' + esc(f.name) + '" placeholder="e.g. Hills of Minneola Fall Classic"></div>';
     h += directorField(f);
-    h += '<div class="fsec"><label>Registration fee</label><input type="text" data-field="fee" value="' + esc(f.fee) + '" placeholder="e.g. $40 per team" maxlength="40">' +
-      '<div class="fnote">Shown on the Info tab and to anyone registering. Leave blank if the event is free.</div></div>';
+    h += '<div class="fsec two"><div><label>Start date</label><input type="date" data-field="date" value="' + esc(f.date) + '"></div>' +
+      '<div><label>Start time</label><input type="time" data-field="time" value="' + esc(f.time) + '"></div></div>';
+    h += '<div class="fsec two"><div><label>End date</label><input type="date" data-field="endDate" value="' + esc(f.endDate) + '" min="' + esc(f.date) + '"></div>' +
+      '<div><label>End time</label><input type="time" data-field="endTime" value="' + esc(f.endTime) + '"></div></div>';
+    h += '<div class="fsec"><label>Results passcode</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-field="scorePin" value="' + esc(f.scorePin || '') + '" maxlength="4" placeholder="4 digits, e.g. 2610">' +
+      '<div class="fnote">Give this to scorekeepers. It only enters and clears game results for this tournament \u2014 no setup, registration or other changes. Leave blank to allow only the organizer passcode.</div></div>';
+    h += '<div class="facts" style="margin:4px 0 0;grid-template-columns:1fr 1fr;display:grid"><button type="button" class="fbtn ghost" data-act="opentypes">⚙ Manage event types</button><button type="button" class="fbtn ghost" data-act="opendirs">👤 Manage directors</button></div>';
+    G.general = h; h = _h;
+    var _h = h; h = "";
+    h += '<div class="fsec"><label>Address</label><input type="text" data-field="address" value="' + esc(f.address) + '" maxlength="120" placeholder="Venue name and street"></div>';
+    h += '<div class="fsec two" style="grid-template-columns:2fr 1fr 1.2fr"><div><label>City</label><input type="text" data-field="city" value="' + esc(f.city || '') + '" maxlength="60" placeholder="Minneola"></div>' +
+      '<div><label>State</label><input type="text" data-field="state" value="' + esc(f.state || '') + '" maxlength="2" placeholder="FL" style="text-transform:uppercase"></div>' +
+      '<div><label>Zip code</label><input type="text" inputmode="numeric" data-field="zip" value="' + esc(f.zip || '') + '" maxlength="10" placeholder="34715"></div></div>';
+    h += '<div class="fsec two"><div><label>Contact phone</label><input type="tel" data-field="phone" value="' + esc(f.phone) + '" maxlength="30" placeholder="e.g. (352) 555-0123"></div>' +
+      '<div><label>Contact email</label><input type="email" data-field="email" value="' + esc(f.email) + '" maxlength="80" placeholder="name@example.com"></div></div>';
+    G.venue = h; h = _h;
+    var _h = h; h = "";
     h += '<div class="fsec"><label>Registration status</label>' +
       '<button type="button" class="regtoggle ' + (f.regActive ? 'on' : 'off') + '" data-act="toggleregactive">' +
       (f.regActive ? '● Active — players can register' : '○ Inactive — registration closed') + '</button>' +
       '<div class="fnote">When inactive, nobody can register or join the waitlist for any event in this tournament, even if spots remain.</div></div>';
+    h += '<div class="fsec"><label>Registration fee</label><input type="text" data-field="fee" value="' + esc(f.fee) + '" placeholder="e.g. $40 per team" maxlength="40">' +
+      '<div class="fnote">Shown on the Info tab and to anyone registering. Leave blank if the event is free.</div></div>';
     h += '<div class="fsec"><label>Entry naming</label>' +
       '<button type="button" class="regtoggle ' + (f.requireTeamName ? 'on' : 'off') + '" data-act="togglereqname">' +
       (f.requireTeamName ? '● Team name required' : '○ Players only — no team name') + '</button>' +
@@ -228,20 +245,10 @@ function viewForm() {
       '<div class="fnote">' + (f.waiverOn ? 'Players sign online right after registering (partners sign separately), or from the Teams tab. Directors see who is missing under Waiver records.' : 'No waiver is collected for this tournament.') + '</div></div>';
     if (f.waiverOn) h += '<div class="fsec"><label>Waiver text</label><textarea data-field="waiverText" rows="12" maxlength="12000" style="min-height:240px;font-size:13px;line-height:1.45">' + esc(f.waiverText || '') + '</textarea>' +
       '<div class="fnote">Pre-filled with a standard pickleball tournament waiver. {tournament}, {organizer} and {venue} fill in automatically. Have it reviewed for your state before use. <button type="button" class="linkbtn" data-act="waiverreset">Restore standard text</button></div></div>';
-    h += '<div class="fsec"><label>Results passcode</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-field="scorePin" value="' + esc(f.scorePin || '') + '" maxlength="4" placeholder="4 digits, e.g. 2610">' +
-      '<div class="fnote">Give this to scorekeepers. It only enters and clears game results for this tournament \u2014 no setup, registration or other changes. Leave blank to allow only the organizer passcode.</div></div>';
-    h += '<div class="fsec"><label>Address</label><input type="text" data-field="address" value="' + esc(f.address) + '" maxlength="120" placeholder="Venue name and street"></div>';
-    h += '<div class="fsec two" style="grid-template-columns:2fr 1fr 1.2fr"><div><label>City</label><input type="text" data-field="city" value="' + esc(f.city || '') + '" maxlength="60" placeholder="Minneola"></div>' +
-      '<div><label>State</label><input type="text" data-field="state" value="' + esc(f.state || '') + '" maxlength="2" placeholder="FL" style="text-transform:uppercase"></div>' +
-      '<div><label>Zip code</label><input type="text" inputmode="numeric" data-field="zip" value="' + esc(f.zip || '') + '" maxlength="10" placeholder="34715"></div></div>';
-    h += '<div class="fsec two"><div><label>Contact phone</label><input type="tel" data-field="phone" value="' + esc(f.phone) + '" maxlength="30" placeholder="e.g. (352) 555-0123"></div>' +
-      '<div><label>Contact email</label><input type="email" data-field="email" value="' + esc(f.email) + '" maxlength="80" placeholder="name@example.com"></div></div>';
-    h += '<div class="fsec two"><div><label>Start date</label><input type="date" data-field="date" value="' + esc(f.date) + '"></div>' +
-      '<div><label>Start time</label><input type="time" data-field="time" value="' + esc(f.time) + '"></div></div>';
-    h += '<div class="fsec two"><div><label>End date</label><input type="date" data-field="endDate" value="' + esc(f.endDate) + '" min="' + esc(f.date) + '"></div>' +
-      '<div><label>End time</label><input type="time" data-field="endTime" value="' + esc(f.endTime) + '"></div></div>';
+    G.reg = h; h = _h;
+    var _h = h; h = "";
     h += '<div class="fsec"><label>Number of courts</label><input type="number" min="0" max="12" data-field="courtCount" value="' + esc(String(f.courtCount || 0)) + '">' +
-      '<div class="fnote">Games are dealt out across these courts in running order, so each court gets the same number (±1). Limit a division to some courts in the next step. Leave at 0 if you do not track courts.</div></div>';
+      '<div class="fnote">Games are dealt out across these courts in running order, so each court gets the same number (±1). Limit a division to some courts on the Divisions tab. Leave at 0 if you do not track courts.</div></div>';
     if ((f.courtNames || []).length) {
       h += '<div class="fsec"><label>Court names</label><div class="cnames">' +
         f.courtNames.map(function (n, i) {
@@ -278,9 +285,8 @@ function viewForm() {
         '<div class="fnote">' + (custom ? 'Game # currently follows the running order (snapshot). ' : 'Game # currently follows the bracket/group structure, numbered per event. ') +
         'Regenerate to renumber every game 1, 2, 3\u2026 across the whole tournament in the current Order-tab sequence. Run it again after rebuilding or reordering.</div></div>';
     }
-    if (f.error) h += '<div class="ferr">' + esc(f.error) + '</div>';
-    h += '<div class="facts"><button class="fbtn ghost" data-act="formcancel">Cancel</button><button class="fbtn" data-act="step" data-val="2">Next: event types →</button></div>';
-  } else if (f.step === 2) {
+    G.courts = h; h = _h;
+    var _h = h; h = "";
     h += '<div class="fnote top">One or more event types per tournament. Every event has its own start, pools, scoring formats and entry list.</div>';
     f.events.forEach(function (e, i) {
       var single = evSingle(e);
@@ -315,7 +321,7 @@ function viewForm() {
       h += '<div class="fsec check"><label><input type="checkbox" data-ef="' + i + ':regOpen"' + (e.regOpen ? ' checked' : '') + '> Let people register themselves</label>' +
         '<div class="fnote">' + (e.regOpen
           ? (isMix ? 'Players sign up one by one on the Players page — no passcode, no partner needed.' : 'Anyone can add their team on the Teams page — no passcode. Entries drop into the emptiest pool and you can edit or remove them here afterwards.')
-          : 'Closed — only you can add entries, on the next step.') + '</div></div>';
+          : 'Closed — only you can add entries, with the Entries button.') + '</div></div>';
       if (e.regOpen) {
         h += '<div class="fsec"><label>Maximum entries (0 = no limit)</label><input type="number" min="0" max="32" data-ef="' + i + ':maxTeams" value="' + (e.maxTeams || 0) + '"></div>';
       }
@@ -360,13 +366,16 @@ function viewForm() {
       h += '</div>';
     });
     h += '<button class="fbtn ghost wide" data-act="addev">+ Add another event type</button>';
-    if (f.events.every(function (e) { return e.regOpen; })) {
-      h += '<div class="fnote">Every event above is open for self-registration, so you can finish here and let players enter themselves.</div>';
-      h += '<button class="fbtn wide" data-act="formsubmit">' + (f.mode === "new" ? "Create — players register themselves" : "Save — players register themselves") + '</button>';
-    }
+
+    G.div = h; h = _h;
+    h += '<div class="gfilter ftabs">' + TABS.map(function (x) {
+      return '<button type="button" class="gfb' + (T === x[0] ? ' on' : '') + '" data-act="ftab" data-val="' + x[0] + '">' + x[1] + '</button>';
+    }).join('') + '</div>';
+    h += G[T] || "";
     if (f.error) h += '<div class="ferr">' + esc(f.error) + '</div>';
-    h += '<div class="facts"><button class="fbtn ghost" data-act="step" data-val="1">‹ Back</button>' +
-      '<button class="fbtn ghost" data-act="step" data-val="3">Add entries now →</button></div>';
+    h += '<div class="facts"><button class="fbtn ghost" data-act="formcancel">Cancel</button>' +
+      '<button class="fbtn ghost" data-act="step" data-val="3">Entries →</button>' +
+      '<button class="fbtn" data-act="formsubmit">' + (f.mode === "new" ? "Create tournament" : "Save changes") + '</button></div>';
   } else {
     h += '<div class="fnote top">Optional — leave an event empty and players will register themselves. Tap a pool letter to move an entry.</div>';
     f.events.forEach(function (e, ei) {
@@ -396,7 +405,7 @@ function viewForm() {
       if (e.poolCount > 1 && e.teams.length) h += '<button class="fbtn ghost wide" data-act="autopool" data-val="' + ei + '">Redistribute pools evenly</button>';
     });
     if (f.error) h += '<div class="ferr">' + esc(f.error) + '</div>';
-    h += '<div class="facts"><button class="fbtn ghost" data-act="step" data-val="2">‹ Back</button>' +
+    h += '<div class="facts"><button class="fbtn ghost" data-act="step" data-val="1">‹ Setup</button>' +
       '<button class="fbtn" data-act="formsubmit">' + (f.mode === "new" ? "Create tournament" : "Save changes") + '</button></div>';
   }
   h += '<div class="pad"></div>';
@@ -625,11 +634,11 @@ function viewHelp() {
   h += sec("Entering results (scorekeepers)", '<p>Tap a game and enter the scores. When asked, enter the tournament\u2019s 4-digit <b>results passcode</b>, which the organizer gives you. It works for this tournament only, and your phone remembers it until you close the browser.</p>' +
     '<p>To fix a score, open the game again, change it and save. To undo a game, clear both scores. The results passcode can\u2019t change setup, registration, the draw, waivers or the order of play.</p>');
   h += sec("Organizers", '<p>The organizer passcode unlocks everything:</p><ul class="hlplist">' +
-    '<li><b>Create / Edit setup</b> \u2014 step 1 has the tournament name, director, dates and times, courts, registration on/off, results passcode, player waiver, address (street, city, state, zip), contact phone and email. Steps 2\u20133 set up the divisions and entries.</li>' +
-    '<li><b>Tournament directors</b> \u2014 keep a master list (first name, last name, email) with <b>Manage directors</b> at the top of tournament setup. In setup, pick the director from the list, or tap <b>+ Add a new tournament director</b> to add one without leaving setup.</li>' +
-    '<li><b>Event types</b> \u2014 in step 2, pick each division\u2019s type from the list, or tap <b>+ Add event type</b> to create one without leaving setup.</li>' +
+    '<li><b>Create / Edit setup</b> \u2014 setup is split into tabs: <b>General</b> (name, director, dates and times, results passcode), <b>Venue &amp; contact</b> (address, phone, email), <b>Registration</b> (on/off, fee, entry naming, player waiver), <b>Courts &amp; order</b> (courts and how games are sequenced) and <b>Divisions</b>. One <b>Save</b> button saves every tab; <b>Entries</b> opens the entry list. Also in setup: contact phone and email. Steps 2\u20133 set up the divisions and entries.</li>' +
+    '<li><b>Tournament directors</b> \u2014 keep a master list (first name, last name, email) with <b>Manage directors</b> on the General tab of tournament setup. In setup, pick the director from the list, or tap <b>+ Add a new tournament director</b> to add one without leaving setup.</li>' +
+    '<li><b>Event types</b> \u2014 on the Divisions tab, pick each division\u2019s type from the list, or tap <b>+ Add event type</b> to create one without leaving setup.</li>' +
     '<li><b>Results passcode</b> \u2014 4 digits, different from the organizer passcode. Leave it blank so only the organizer can enter scores.</li>' +
-    '<li><b>Player waiver</b> \u2014 switch it on in step 1. A standard pickleball waiver is pre-filled (assumption of risk, release, medical, rules, photo release, minors); edit it as needed and have it reviewed for your state. <b>Restore standard text</b> brings back the default.</li>' +
+    '<li><b>Player waiver</b> \u2014 switch it on in the Registration tab. A standard pickleball waiver is pre-filled (assumption of risk, release, medical, rules, photo release, minors); edit it as needed and have it reviewed for your state. <b>Restore standard text</b> brings back the default.</li>' +
     '<li><b>Waiver records</b> \u2014 from the \u22ef menu or the Teams tab. See who hasn\u2019t signed, every signature with contact and emergency details, and the date and time. Mark <b>Paper</b> for a paper waiver signed at the desk, or <b>Reset</b> to let a player sign again. <b>Copy link</b> to send players the waiver, <b>Download CSV</b> or <b>Print</b>.</li>' +
     '<li><b>Teams & players by division</b> \u2014 from the \u22ef menu (or <b>Printable team list</b> on the Teams tab). Every team and its players grouped by division and pool, with waiver status. Switch between all divisions or one, then <b>Print</b>.</li>' +
     '<li><b>Individual round robin</b> \u2014 set the rounds and games per player, then tap <b>Draw matches</b>. If players change, <b>Reshuffle</b> clears all scores and redraws.</li>' +
@@ -1568,7 +1577,7 @@ function courtSheet() {
       '<div class="fnote">' + (row.courtManual
         ? 'Set by hand. Reset it to let the app keep the load even across courts.'
         : 'Suggested automatically to keep games per court balanced.') +
-      (limited ? ' Greyed-out courts aren’t assigned to this division (change that in setup, step 2).' : '') + '</div></div>' +
+      (limited ? ' Greyed-out courts aren’t assigned to this division (change that in setup → Divisions).' : '') + '</div></div>' +
     (row.courtManual
       ? '<button class="rm" data-act="setcourt" data-val="' + row.key + '@@auto">Back to the suggested court</button>'
       : '') +

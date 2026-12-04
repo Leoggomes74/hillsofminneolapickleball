@@ -380,7 +380,11 @@ function filledRows(e) {
 function submitForm() {
   var f = S.form; if (!f) return;
   var err = formValid(f);
-  if (err) { f.error = err; render(); return; }
+  if (err) {
+    f.error = err; f.step = 1;
+    f.tab = /passcode|name\.$|end date/i.test(err) && !/: /.test(err) ? "general" : /email/i.test(err) && !/: /.test(err) ? "venue" : "div";
+    render(); return;
+  }
   var payload = {
     name: f.name, directorId: f.directorId || "",
     director: f.directorId && directorOf(f.directorId) ? dirName(directorOf(f.directorId)) : String(f.director || "").trim(), fee: String(f.fee || "").trim(), date: f.date, time: f.time,
@@ -732,6 +736,7 @@ document.addEventListener("click", function (e) {
   if (act === "pin") return pinKey(val);
   if (act === "gateclose") { S.gate = null; S.gateThen = null; S.pin = ""; S.bad = false; return render(); }
 
+  if (act === "ftab" && S.form) { S.form.tab = val; S.form.step = 1; S.form.error = ""; return render(); }
   if (act === "step") { S.form.step = parseInt(val, 10); S.form.error = ""; window.scrollTo(0, 0); return render(); }
   if (act === "formcancel") { S.form = null; S.screen = S.tourId ? "event" : "home"; return render(); }
   if (act === "formsubmit") return submitForm();
