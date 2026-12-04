@@ -248,6 +248,7 @@ function sanitizeEvent(body, existing, requireTeamName) {
     poolCount: mixer ? 1 : Math.max(1, Math.min(8, parseInt(body.poolCount, 10) || 1)),
     knockout: mixer ? false : body.knockout !== false,
     thirdPlace: body.thirdPlace != null ? !!body.thirdPlace : (existing && existing.thirdPlace != null ? !!existing.thirdPlace : body.format !== "elim"),
+    courts: (Array.isArray(body.courts) ? body.courts : []).map(n => parseInt(n, 10)).filter((n, i, a) => Number.isInteger(n) && n >= 0 && n < 12 && a.indexOf(n) === i).slice(0, 12),
     poolFormat: clean(body.poolFormat, 12) || "to11win1",
     koFormat: clean(body.koFormat, 12) || "to11win2",
     finalFormat: clean(body.finalFormat, 12) || "to11win2",
@@ -291,6 +292,10 @@ function sanitizeTournament(body, existing) {
     courtCount: Math.max(0, Math.min(12, parseInt(body.courtCount, 10) || 0)),
     courtNames: (Array.isArray(body.courtNames) ? body.courtNames : []).slice(0, 12).map(n => clean(n, 24)),
     courtMap: existing ? existing.courtMap || {} : {},
+    seqMode: body.seqMode === "block" ? "block" : "alternate",
+    seqDivOrder: body.seqDivOrder === "time" ? "time" : "setup",
+    seqByDay: body.seqByDay !== false,
+    seqStages: body.seqStages !== false,
     notes: existing ? existing.notes || [] : [],
     regActive: body.regActive !== false,
     locked: existing ? !!existing.locked : false,
@@ -631,7 +636,9 @@ export default async function (req, res) {
       const out = {};
       Object.keys(src).slice(0, 600).forEach(k => {
         const i = parseInt(src[k], 10);
-        if (Number.isInteger(i) && i >= 0 && i < 12) out[clean(k, 60)] = i;
+        const ev = (cur.events || []).find(e => e.id === String(k).split("|")[0]);
+        const ok = ev && Array.isArray(ev.courts) && ev.courts.length ? ev.courts : null;
+        if (Number.isInteger(i) && i >= 0 && i < 12 && (!ok || ok.includes(i))) out[clean(k, 60)] = i;
       });
       cur.courtMap = out;
     } else if (a === "setQual") {
