@@ -642,69 +642,42 @@ function build(tour) {
 
 // ---- tournament-wide court order ------------------------------------------
 // All events share the same courts, so the whole tournament gets ONE sequence.
-// Auto order: balanced across divisions and courts, stage by stage (pool
-// play, then each knockout round, third place, finals).
+// Auto order: day by day (each division's date), then stage by stage (pool
+// play, each knockout round, third place, finals). Within a day and stage the
+// divisions strictly alternate: one game from division 1, then 2, then 3,
+// then back to 1; a division that runs out is skipped.
+function evDay(tour, e) { return String((e && e.date) || (tour && tour.date) || ""); }
+function dayIndex(tour) {
+  var days = {};
+  ((tour && tour.events) || []).forEach(function (e) { days[evDay(tour, e)] = 1; });
+  var list = Object.keys(days).sort(function (a, b) { return a === "" ? 1 : b === "" ? -1 : a < b ? -1 : a > b ? 1 : 0; });
+  var idx = {}; list.forEach(function (d, i) { idx[d] = i; });
+  return idx;
+}
 function autoOrder(tour) {
-  var evs = (tour && tour.events) || [], tiers = {};
+  var evs = (tour && tour.events) || [], dIdx = dayIndex(tour), buckets = {};
   var RANK = { pool: 0, sf: 1, bronze: 2, final: 3 };
   var rankOf = function (m) { return m.stage === "pool" ? 0 : (m.roundRank != null ? m.roundRank : (RANK[m.stage] == null ? 0 : RANK[m.stage])); };
-  var who = function (m) {
-    var out = [];
-    [m.teamA, m.teamB, m.players].forEach(function (x) {
-      (Array.isArray(x) ? x : [x]).forEach(function (n) {
-        if (n && typeof n === "string" && n !== "To be decided") out.push(n);
-      });
-    });
-    return out;
-  };
   evs.forEach(function (e, di) {
-    var v = build(e), list = [];
-    var add = function (m) { list.push({ key: e.id + "|" + m.id, rank: rankOf(m), who: who(m).map(function (n) { return e.id + ":" + n; }) }); };
+    var v = build(e), day = dIdx[evDay(tour, e)];
+    var add = function (m) {
+      var rk = rankOf(m), bk = day + ":" + rk;
+      var t = buckets[bk] || (buckets[bk] = { day: day, rank: rk, divs: {} });
+      (t.divs[di] || (t.divs[di] = [])).push(e.id + "|" + m.id);
+    };
     v.pool.forEach(add);
     if (v.ko) v.ko.matches.forEach(add);
     if (v.elim) v.elim.forEach(function (b) { b.matches.forEach(add); });
     if (v.combined) v.combined.matches.forEach(add);
-    list.forEach(function (x) {
-      var t = tiers[x.rank] || (tiers[x.rank] = {});
-      (t[di] || (t[di] = [])).push(x);
-    });
   });
-  // Within each stage, games are dealt in waves of one game per court. Every
-  // slot goes to the division that is furthest behind (share of its games
-  // already scheduled), so divisions progress evenly whatever their size.
-  // A game is skipped for now if one of its teams/players is already in this
-  // wave or the wave before (they would still be on court).
-  var C = courtsOf(tour).length || Math.max(1, evs.length);
   var out = [];
-  Object.keys(tiers).map(Number).sort(function (a, b) { return a - b; }).forEach(function (rk) {
-    var t = tiers[rk], qs = [], left = 0;
-    Object.keys(t).forEach(function (di) { qs.push({ q: t[di], total: t[di].length, done: 0 }); left += t[di].length; });
-    var prev = {};
-    while (left > 0) {
-      var cur = {}, wave = 0;
-      while (wave < C && left > 0) {
-        var order = qs.filter(function (d) { return d.q.length; })
-          .sort(function (a, b) { return (a.done / a.total) - (b.done / b.total) || b.q.length - a.q.length; });
-        var pick = null;
-        for (var pass = 0; pass < 3 && !pick; pass++) {
-          for (var o = 0; o < order.length && !pick; o++) {
-            var d = order[o];
-            for (var j = 0; j < d.q.length; j++) {
-              var busy = d.q[j].who.some(function (n) { return cur[n] || (pass === 0 && prev[n]); });
-              if (pass === 2 || !busy) { pick = { d: d, j: j }; break; }
-            }
-          }
-          if (!pick && pass === 1 && wave > 0) break;
-        }
-        if (!pick) break;
-        var g = pick.d.q.splice(pick.j, 1)[0];
-        pick.d.done++; left--; wave++;
-        g.who.forEach(function (n) { cur[n] = 1; });
-        out.push(g.key);
-      }
-      prev = cur;
-    }
-  });
+  Object.keys(buckets).map(function (k) { return buckets[k]; })
+    .sort(function (a, b) { return a.day - b.day || a.rank - b.rank; })
+    .forEach(function (t) {
+      var qs = Object.keys(t.divs).map(Number).sort(function (a, b) { return a - b; }).map(function (di) { return t.divs[di].slice(); });
+      var left = qs.reduce(function (n, q) { return n + q.length; }, 0);
+      while (left > 0) qs.forEach(function (q) { if (q.length) { out.push(q.shift()); left--; } });
+    });
   return out;
 }
 
@@ -739,12 +712,13 @@ function master(tour) {
     var e = evs.filter(function (x) { return x.id === eid; })[0];
     rows.push({ key: key, ev: e, m: m });
   });
-  // Stage priority is absolute: all pool play, then semifinals, then third
-  // place, then the finals. Manual moves reorder within a stage only.
-  var RANK = { pool: 0, sf: 1, bronze: 2, final: 3 };
+  // Day then stage priority is absolute: each division date runs in order,
+  // and within a day all pool play, then semifinals, then third place, then
+  // the finals. Manual moves reorder within a day and stage only.
+  var RANK = { pool: 0, sf: 1, bronze: 2, final: 3 }, dIdx = dayIndex(tour);
   var rank = function (m) { return m.stage === "pool" ? 0 : (m.roundRank != null ? m.roundRank : (RANK[m.stage] == null ? 0 : RANK[m.stage])); };
-  rows = rows.map(function (r, i) { return { r: r, i: i, k: rank(r.m) }; })
-    .sort(function (a, b) { return a.k - b.k || a.i - b.i; })
+  rows = rows.map(function (r, i) { r.day = dIdx[evDay(tour, r.ev)] || 0; return { r: r, i: i, d: r.day, k: rank(r.m) }; })
+    .sort(function (a, b) { return a.d - b.d || a.k - b.k || a.i - b.i; })
     .map(function (x) { return x.r; });
   // Courts are dealt out round robin down the running order, so every court
   // gets the same number of games (±1). An admin override wins for that match.
