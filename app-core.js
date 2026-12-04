@@ -642,10 +642,21 @@ function build(tour) {
 
 // ---- tournament-wide court order ------------------------------------------
 // All events share the same courts, so the whole tournament gets ONE sequence.
-// Auto order: day by day (each division's date), then stage by stage (pool
-// play, each knockout round, third place, finals). Within a day and stage the
-// divisions strictly alternate: one game from division 1, then 2, then 3,
-// then back to 1; a division that runs out is skipped.
+// How it is built is configured per tournament in setup (seqOf):
+//   mode     alternate: one game from division 1, then 2, then 3, back to 1
+//            block:     every game of division 1, then division 2, ...
+//   divOrder setup: divisions in setup order · time: by start time
+//   byDay    restart the sequence on every distinct division date
+//   stages   all pool play before any knockout round (per date)
+function seqOf(tour) {
+  tour = tour || {};
+  return {
+    mode: tour.seqMode === "block" ? "block" : "alternate",
+    divOrder: tour.seqDivOrder === "time" ? "time" : "setup",
+    byDay: tour.seqByDay !== false,
+    stages: tour.seqStages !== false
+  };
+}
 function evDay(tour, e) { return String((e && e.date) || (tour && tour.date) || ""); }
 function dayIndex(tour) {
   var days = {};
@@ -654,16 +665,23 @@ function dayIndex(tour) {
   var idx = {}; list.forEach(function (d, i) { idx[d] = i; });
   return idx;
 }
+var STAGE_RANK = { pool: 0, sf: 1, bronze: 2, final: 3 };
+function stageRank(m) { return m.stage === "pool" ? 0 : (m.roundRank != null ? m.roundRank : (STAGE_RANK[m.stage] == null ? 0 : STAGE_RANK[m.stage])); }
 function autoOrder(tour) {
-  var evs = (tour && tour.events) || [], dIdx = dayIndex(tour), buckets = {};
-  var RANK = { pool: 0, sf: 1, bronze: 2, final: 3 };
-  var rankOf = function (m) { return m.stage === "pool" ? 0 : (m.roundRank != null ? m.roundRank : (RANK[m.stage] == null ? 0 : RANK[m.stage])); };
+  var cfg = seqOf(tour), evs = (tour && tour.events) || [], dIdx = dayIndex(tour), buckets = {};
+  var pos = evs.map(function (e, i) { return i; });
+  if (cfg.divOrder === "time") pos.sort(function (x, y) {
+    var a = (cfg.byDay ? "" : evDay(tour, evs[x])) + (evs[x].time || (tour && tour.time) || "");
+    var b = (cfg.byDay ? "" : evDay(tour, evs[y])) + (evs[y].time || (tour && tour.time) || "");
+    return a < b ? -1 : a > b ? 1 : x - y;
+  });
+  var rankOfDiv = {}; pos.forEach(function (di, r) { rankOfDiv[di] = r; });
   evs.forEach(function (e, di) {
-    var v = build(e), day = dIdx[evDay(tour, e)];
+    var v = build(e), day = cfg.byDay ? dIdx[evDay(tour, e)] : 0;
     var add = function (m) {
-      var rk = rankOf(m), bk = day + ":" + rk;
+      var rk = cfg.stages ? stageRank(m) : 0, bk = day + ":" + rk;
       var t = buckets[bk] || (buckets[bk] = { day: day, rank: rk, divs: {} });
-      (t.divs[di] || (t.divs[di] = [])).push(e.id + "|" + m.id);
+      (t.divs[rankOfDiv[di]] || (t.divs[rankOfDiv[di]] = [])).push(e.id + "|" + m.id);
     };
     v.pool.forEach(add);
     if (v.ko) v.ko.matches.forEach(add);
@@ -674,7 +692,8 @@ function autoOrder(tour) {
   Object.keys(buckets).map(function (k) { return buckets[k]; })
     .sort(function (a, b) { return a.day - b.day || a.rank - b.rank; })
     .forEach(function (t) {
-      var qs = Object.keys(t.divs).map(Number).sort(function (a, b) { return a - b; }).map(function (di) { return t.divs[di].slice(); });
+      var qs = Object.keys(t.divs).map(Number).sort(function (a, b) { return a - b; }).map(function (r) { return t.divs[r].slice(); });
+      if (cfg.mode === "block") { qs.forEach(function (q) { out.push.apply(out, q); }); return; }
       var left = qs.reduce(function (n, q) { return n + q.length; }, 0);
       while (left > 0) qs.forEach(function (q) { if (q.length) { out.push(q.shift()); left--; } });
     });
@@ -699,6 +718,13 @@ function courtsOf(tour) {
   for (var i = 0; i < n; i++) out.push(String(nm[i] || "").trim() || ("Court " + (i + 1)));
   return out;
 }
+// Courts a division may play on (indexes). Empty / none valid = every court.
+function evCourts(tour, e) {
+  var n = courtsOf(tour).length, all = [], i;
+  for (i = 0; i < n; i++) all.push(i);
+  var own = ((e && e.courts) || []).map(Number).filter(function (x, k, arr) { return x >= 0 && x < n && arr.indexOf(x) === k; }).sort(function (a, b) { return a - b; });
+  return own.length ? own : all;
+}
 
 // [{ key, ev, m }] in court order, numbered 1..n across the whole tournament.
 function master(tour) {
@@ -712,21 +738,33 @@ function master(tour) {
     var e = evs.filter(function (x) { return x.id === eid; })[0];
     rows.push({ key: key, ev: e, m: m });
   });
-  // Day then stage priority is absolute: each division date runs in order,
-  // and within a day all pool play, then semifinals, then third place, then
-  // the finals. Manual moves reorder within a day and stage only.
-  var RANK = { pool: 0, sf: 1, bronze: 2, final: 3 }, dIdx = dayIndex(tour);
-  var rank = function (m) { return m.stage === "pool" ? 0 : (m.roundRank != null ? m.roundRank : (RANK[m.stage] == null ? 0 : RANK[m.stage])); };
-  rows = rows.map(function (r, i) { r.day = dIdx[evDay(tour, r.ev)] || 0; return { r: r, i: i, d: r.day, k: rank(r.m) }; })
-    .sort(function (a, b) { return a.d - b.d || a.k - b.k || a.i - b.i; })
+  // Day / stage priority from the tournament's sequence settings is absolute;
+  // manual moves reorder within a block only.
+  var cfg = seqOf(tour), dIdx = dayIndex(tour);
+  rows = rows.map(function (r, i) {
+    r.day = dIdx[evDay(tour, r.ev)] || 0; r.stageRank = stageRank(r.m);
+    return { r: r, i: i, d: cfg.byDay ? r.day : 0, k: cfg.stages ? r.stageRank : 0 };
+  }).sort(function (a, b) { return a.d - b.d || a.k - b.k || a.i - b.i; })
     .map(function (x) { return x.r; });
-  // Courts are dealt out round robin down the running order, so every court
-  // gets the same number of games (±1). An admin override wins for that match.
-  var cn = courtsOf(tour), cmap = (tour && tour.courtMap) || {};
+  // Courts are dealt out down the running order: each game goes to the
+  // least-used court its division is allowed on (cycling, so with no limits
+  // it is a plain round robin, ±1 per court). An admin override wins if the
+  // court is eligible for that division.
+  var cn = courtsOf(tour), cmap = (tour && tour.courtMap) || {}, load = cn.map(function () { return 0; }), ptr = 0;
   rows.forEach(function (r, i) {
     r.court = i + 1;
-    var ov = cmap[r.key], manual = ov != null && cn[+ov] != null;
-    var idx = manual ? +ov : (cn.length ? i % cn.length : -1);
+    var ok = evCourts(tour, r.ev), ov = cmap[r.key], manual = ov != null && ok.indexOf(+ov) >= 0, idx = -1;
+    if (manual) idx = +ov;
+    else if (cn.length) {
+      var best = -1;
+      for (var s = 0; s < cn.length; s++) {
+        var c2 = (ptr + s) % cn.length;
+        if (ok.indexOf(c2) >= 0 && (best < 0 || load[c2] < load[best])) best = c2;
+      }
+      idx = best;
+    }
+    if (idx >= 0) { load[idx]++; ptr = (idx + 1) % cn.length; }
+    r.courtsOk = ok;
     r.courtIdx = idx;
     r.courtName = idx >= 0 ? cn[idx] : "";
     r.courtManual = manual;
@@ -739,5 +777,5 @@ window.TModel = {
   DEFAULT_TYPES: DEFAULT_TYPES,
   isSingles: isSingles, fmt: fmt, fmtLabel: fmtLabel, assignPools: assignPools, poolsOf: poolsOf,
   build: build, gameIds: gameIds, standings: standings, mixPlan: mixPlan, mixGenerate: mixGenerate,
-  autoOrder: autoOrder, orderKeys: orderKeys, master: master, courtsOf: courtsOf
+  autoOrder: autoOrder, orderKeys: orderKeys, master: master, courtsOf: courtsOf, seqOf: seqOf, evCourts: evCourts
 };

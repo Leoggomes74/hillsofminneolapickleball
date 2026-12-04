@@ -241,13 +241,34 @@ function viewForm() {
     h += '<div class="fsec two"><div><label>End date</label><input type="date" data-field="endDate" value="' + esc(f.endDate) + '" min="' + esc(f.date) + '"></div>' +
       '<div><label>End time</label><input type="time" data-field="endTime" value="' + esc(f.endTime) + '"></div></div>';
     h += '<div class="fsec"><label>Number of courts</label><input type="number" min="0" max="12" data-field="courtCount" value="' + esc(String(f.courtCount || 0)) + '">' +
-      '<div class="fnote">Games are dealt out across these courts in running order, so each court gets the same number (±1). Leave at 0 if you do not track courts.</div></div>';
+      '<div class="fnote">Games are dealt out across these courts in running order, so each court gets the same number (±1). Limit a division to some courts in the next step. Leave at 0 if you do not track courts.</div></div>';
     if ((f.courtNames || []).length) {
       h += '<div class="fsec"><label>Court names</label><div class="cnames">' +
         f.courtNames.map(function (n, i) {
           return '<input type="text" data-cn="' + i + '" value="' + esc(n) + '" maxlength="24" placeholder="Court ' + (i + 1) + '">';
         }).join('') + '</div></div>';
     }
+    var seqBtn = function (key, val, label) {
+      return '<button type="button" class="pbtn wide' + (String(f[key]) === String(val) ? ' on' : '') + '" data-act="seqset" data-val="' + key + ':' + val + '">' + label + '</button>';
+    };
+    h += '<div class="fsec"><label>Game order · sequence</label><div class="pools">' +
+      seqBtn("seqMode", "alternate", "Alternate divisions") + seqBtn("seqMode", "block", "One division at a time") + '</div>' +
+      '<div class="fnote">' + (f.seqMode === "block"
+        ? 'Every game of the first division, then every game of the next.'
+        : 'One game from division 1, then 2, then 3, then back to 1. A division with no games left is skipped.') + '</div></div>';
+    h += '<div class="fsec"><label>Game order · division priority</label><div class="pools">' +
+      seqBtn("seqDivOrder", "setup", "As listed in setup") + seqBtn("seqDivOrder", "time", "By start time") + '</div></div>';
+    h += '<div class="fsec"><label>Game order · dates</label><div class="pools">' +
+      seqBtn("seqByDay", true, "Restart each date") + seqBtn("seqByDay", false, "One sequence") + '</div>' +
+      '<div class="fnote">' + (f.seqByDay !== false
+        ? 'Each distinct division date gets its own sequence, run in date order.'
+        : 'Dates are ignored: all divisions share one sequence.') + '</div></div>';
+    h += '<div class="fsec"><label>Game order · stages</label><div class="pools">' +
+      seqBtn("seqStages", true, "Stages together") + seqBtn("seqStages", false, "Each division at its own pace") + '</div>' +
+      '<div class="fnote">' + (f.seqStages !== false
+        ? 'All pool play' + (f.seqByDay !== false ? ' of the day' : '') + ' finishes before any semifinal, then third place, then finals.'
+        : 'A division moves on to its knockout as soon as its own pool games are in the order.') +
+      (f.mode === "edit" ? ' Changing any game-order setting rebuilds the running order when you save.' : '') + '</div></div>';
     if (f.mode === "edit") {
       var trn = (S.db.tournaments || []).filter(function (x) { return x.id === f.id; })[0];
       var custom = trn && (trn.events || []).some(function (ev) { return ev.gameNo && Object.keys(ev.gameNo).length; });
@@ -276,6 +297,17 @@ function viewForm() {
       h += '</div>';
       h += '<div class="fsec two"><div><label>Date</label><input type="date" data-ef="' + i + ':date" value="' + esc(e.date) + '"></div>' +
         '<div><label>Start time</label><input type="time" data-ef="' + i + ':time" value="' + esc(e.time) + '"></div></div>';
+      if ((f.courtNames || []).length) {
+        var ecs = e.courts || [];
+        h += '<div class="fsec"><label>Courts for this division</label><div class="pools" style="flex-wrap:wrap">' +
+          '<button type="button" class="pbtn wide' + (!ecs.length ? ' on' : '') + '" data-act="evcourt" data-val="' + i + ':all">All courts</button>' +
+          f.courtNames.map(function (cnm, ci) {
+            return '<button type="button" class="pbtn wide' + (ecs.indexOf(ci) >= 0 ? ' on' : '') + '" data-act="evcourt" data-val="' + i + ':' + ci + '">' + esc(cnm || ('Court ' + (ci + 1))) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="fnote">' + (ecs.length
+            ? 'Games of this division only go to ' + ecs.map(function (ci) { return esc(f.courtNames[ci] || ('Court ' + (ci + 1))); }).join(', ') + '. Other divisions can share these courts.'
+            : 'Games can go to any court.') + '</div></div>';
+      }
       var isMix = e.format === "mixer", isElim = e.format === "elim", isPools = !isMix && !isElim;
       if (isMix) h += '<div class="fsec"><label>Players now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
       else h += '<div class="fsec two"><div><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>' +
@@ -1524,8 +1556,10 @@ function courtSheet() {
       '<div class="acts"><button class="lv" data-act="courtclose">Close</button></div></div></div>';
   }
   var btns = names.map(function (n, i) {
+    if (row.courtsOk.indexOf(i) < 0) return '<button class="cpick off" disabled title="Not assigned to this division">' + esc(n) + '</button>';
     return '<button class="cpick' + (row.courtIdx === i ? ' on' : '') + '" data-act="setcourt" data-val="' + row.key + '@@' + i + '">' + esc(n) + '</button>';
   }).join('');
+  var limited = row.courtsOk.length < names.length;
   return '<div class="back2" data-act="courtclose" data-back="1"><div class="sheet">' +
     '<div class="h"><b>Court · #' + row.court + '</b><button data-act="courtclose">CLOSE</button></div>' +
     '<div class="msg">' + esc(typeName(row.ev.eventTypeId)) + ' · ' + esc(row.m.stageLabel) + '<br>' +
@@ -1533,7 +1567,8 @@ function courtSheet() {
     '<div class="fsec"><label>Play on</label><div class="cpicks">' + btns + '</div>' +
       '<div class="fnote">' + (row.courtManual
         ? 'Set by hand. Reset it to let the app keep the load even across courts.'
-        : 'Suggested automatically to keep games per court balanced.') + '</div></div>' +
+        : 'Suggested automatically to keep games per court balanced.') +
+      (limited ? ' Greyed-out courts aren’t assigned to this division (change that in setup, step 2).' : '') + '</div></div>' +
     (row.courtManual
       ? '<button class="rm" data-act="setcourt" data-val="' + row.key + '@@auto">Back to the suggested court</button>'
       : '') +

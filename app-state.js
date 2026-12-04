@@ -247,7 +247,7 @@ function blankEvent(typeId) {
     mixRounds: 6, mixGames: 5, mixSit: 1,
     regOpen: true, maxTeams: 0,
     poolFormat: "to11win1", koFormat: "to11win2", finalFormat: "bo3to11",
-    teams: []
+    courts: [], teams: []
   };
 }
 function blankForm() {
@@ -255,6 +255,7 @@ function blankForm() {
     mode: "new", id: null, name: "", director: "", directorId: "", fee: "",
     regActive: true, requireTeamName: true, waiverOn: true, waiverText: WAIVER_DEFAULT,
     courtCount: 2, courtNames: ["Court 1", "Court 2"],
+    seqMode: "alternate", seqDivOrder: "setup", seqByDay: true, seqStages: true,
     date: new Date().toISOString().slice(0, 10), time: "08:00", endDate: "", endTime: "",
     address: "", city: "", state: "", zip: "", phone: "", email: "",
     events: [blankEvent()], step: 1, error: ""
@@ -291,6 +292,7 @@ function syncCourts(f) {
   var out = [];
   for (var i = 0; i < n; i++) out.push((f.courtNames || [])[i] || ("Court " + (i + 1)));
   f.courtNames = out;
+  (f.events || []).forEach(function (e) { e.courts = (e.courts || []).filter(function (c) { return c < n; }); });
 }
 function openNew() {
   needPin(function () { S.form = blankForm(); S.screen = "new"; window.scrollTo(0, 0); render(); });
@@ -303,6 +305,8 @@ function openEdit(id) {
       mode: "edit", id: t.id, name: t.name, director: t.director || "", directorId: t.directorId || "", fee: t.fee || "",
       regActive: t.regActive !== false, requireTeamName: t.requireTeamName !== false, waiverOn: t.waiverOn !== false, waiverText: t.waiverText || WAIVER_DEFAULT,
       courtCount: t.courtCount || 0, courtNames: (TModel.courtsOf(t) || []).slice(),
+      seqMode: TModel.seqOf(t).mode, seqDivOrder: TModel.seqOf(t).divOrder, seqByDay: TModel.seqOf(t).byDay, seqStages: TModel.seqOf(t).stages,
+      seqWas: JSON.stringify(TModel.seqOf(t)),
       date: t.date || "", time: t.time || "", endDate: t.endDate || "", endTime: t.endTime || "",
       address: t.address || "", city: t.city || "", state: t.state || "", zip: t.zip || "", phone: t.phone || "", email: t.email || "", scorePin: t.scorePin || "",
       events: evsOf(t).map(function (e) {
@@ -314,6 +318,7 @@ function openEdit(id) {
           thirdPlace: e.thirdPlace != null ? !!e.thirdPlace : e.format !== "elim",
           regOpen: e.regOpen !== false, maxTeams: e.maxTeams || 0,
           poolFormat: e.poolFormat, koFormat: e.koFormat, finalFormat: e.finalFormat,
+          courts: (e.courts || []).slice(),
           teams: (e.teams || []).map(function (x) {
             return { name: x.name, players: [(x.players || [])[0] || "", (x.players || [])[1] || ""], pool: x.pool || 0, registered: x.registered || 0 };
           })
@@ -386,6 +391,8 @@ function submitForm() {
     waiverOn: f.waiverOn !== false, waiverText: String(f.waiverText || "").trim() === WAIVER_DEFAULT.trim() ? "" : String(f.waiverText || "").trim(),
     courtCount: parseInt(f.courtCount, 10) || 0,
     courtNames: (f.courtNames || []).map(function (n) { return String(n || "").trim(); }),
+    seqMode: f.seqMode === "block" ? "block" : "alternate", seqDivOrder: f.seqDivOrder === "time" ? "time" : "setup",
+    seqByDay: f.seqByDay !== false, seqStages: f.seqStages !== false,
     events: f.events.map(function (e) {
       var single = evSingle(e);
       return {
@@ -395,6 +402,7 @@ function submitForm() {
         advancePerBracket: parseInt(e.advancePerBracket, 10) || 1, thirdPlace: !!e.thirdPlace,
         regOpen: !!e.regOpen, maxTeams: parseInt(e.maxTeams, 10) || 0,
         poolFormat: e.poolFormat, koFormat: e.koFormat, finalFormat: e.finalFormat,
+        courts: (e.courts || []).filter(function (c) { return c < (parseInt(f.courtCount, 10) || 0); }),
         teams: filledRows(e).map(function (t) {
           return { name: e.format === "mixer" ? t.players[0].trim() : t.name.trim(), pool: e.format === "mixer" ? 0 : t.pool, registered: t.registered || 0, players: single ? [t.players[0].trim()] : [t.players[0].trim(), t.players[1].trim()] };
         })
@@ -402,6 +410,8 @@ function submitForm() {
     })
   };
   var newMode = f.mode === "new";
+  // A changed sequence setting rebuilds the running order from scratch.
+  if (!newMode && f.seqWas && f.seqWas !== JSON.stringify(TModel.seqOf(payload))) payload.order = [];
   post(newMode ? { action: "create", tournament: payload } : { action: "update", tournamentId: f.id, tournament: payload })
     .then(function (d) {
       if (!d) return;
@@ -585,15 +595,26 @@ document.addEventListener("click", function (e) {
     return needPin(function () {
       var keys = TModel.master(tm).map(function (r) { return r.key; }), i = +val, j = act === "mvup" ? i - 1 : i + 1;
       if (j < 0 || j >= keys.length) return;
-      var mrows = TModel.master(tm);
-      if (mrows[i].day !== mrows[j].day) { toast("Games stay on their division's day"); return; }
-      if (mrows[i].m.stage !== mrows[j].m.stage) { toast("Pool, semifinals, third place and final stay in that order"); return; }
+      var mrows = TModel.master(tm), sq = TModel.seqOf(tm), ri = mrows[i], rj = mrows[j];
+      if (sq.byDay && ri.day !== rj.day) { toast("Games stay on their division's day"); return; }
+      if (sq.stages ? ri.stageRank !== rj.stageRank : (ri.ev.id === rj.ev.id && ri.stageRank !== rj.stageRank)) { toast("Pool, semifinals, third place and final stay in that order"); return; }
       var sw = keys[i]; keys[i] = keys[j]; keys[j] = sw;
       tm.order = keys; cacheDb(); render();
       post({ action: "setOrder", tournamentId: tm.id, order: keys });
     });
   }
   if (act === "courtpick") { S.courtPick = val; return render(); }
+  if (act === "seqset" && S.form) {
+    var sqp = val.split(":"), sqv = sqp[1];
+    S.form[sqp[0]] = sqv === "true" ? true : sqv === "false" ? false : sqv; return render();
+  }
+  if (act === "evcourt" && S.form) {
+    var ecp = val.split(":"), ece = S.form.events[+ecp[0]], ecc = +ecp[1];
+    if (!ece) return;
+    var ecl = (ece.courts || []).slice(), ecx = ecl.indexOf(ecc);
+    if (ecp[1] === "all") ecl = []; else if (ecx >= 0) ecl.splice(ecx, 1); else ecl.push(ecc);
+    ece.courts = ecl.sort(function (a, b) { return a - b; }); return render();
+  }
   if (act === "courtclose") { S.courtPick = null; return render(); }
   if (act === "qualpick") { S.qualPick = val; return render(); }
   if (act === "elimview") { S.elimView = val; return render(); }
@@ -648,6 +669,8 @@ document.addEventListener("click", function (e) {
   if (act === "setcourt") {
     var cSep = val.indexOf("@@"), cKey = val.slice(0, cSep), cIdx = val.slice(cSep + 2);
     var tcm = tour(); if (!tcm) return;
+    var cRow = TModel.master(tcm).filter(function (r) { return r.key === cKey; })[0];
+    if (cIdx !== "auto" && cRow && cRow.courtsOk.indexOf(+cIdx) < 0) { toast("That court isn’t assigned to " + typeName(cRow.ev.eventTypeId)); return; }
     return needPin(function () {
       var mp = {}, src = tcm.courtMap || {};
       Object.keys(src).forEach(function (k) { mp[k] = src[k]; });
