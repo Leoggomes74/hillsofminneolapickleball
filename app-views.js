@@ -516,8 +516,8 @@ function viewEvent() {
   if (S.tab === "info") h += tabInfo(t, e, v);
   if (S.tab === "me") h += tabMe(t);
 
-  var tabs = [["now", "Now"], ["me", "Me"], ["sched", "Order"], ["groups", "Groups"], ["bracket", "Bracket"], ["teams", "Teams"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
-  if (e.format === "mixer") tabs = [["now", "Now"], ["me", "Me"], ["sched", "Order"], ["rounds", "Rounds"], ["standings", "Standings"], ["teams", "Players"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
+  var tabs = [["me", "Me"], ["now", "Now"], ["sched", "Order"], ["groups", "Groups"], ["bracket", "Bracket"], ["teams", "Teams"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
+  if (e.format === "mixer") tabs = [["me", "Me"], ["now", "Now"], ["sched", "Order"], ["rounds", "Rounds"], ["standings", "Standings"], ["teams", "Players"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
   else if (e.format === "elim") tabs = tabs.filter(function (x) { return x[0] !== "groups"; });
   else if (!e.knockout) tabs = tabs.filter(function (x) { return x[0] !== "bracket"; });
   h += '<div class="nav"><div style="grid-template-columns:repeat(' + tabs.length + ',1fr)">' +
