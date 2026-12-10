@@ -777,5 +777,5 @@ window.TModel = {
   DEFAULT_TYPES: DEFAULT_TYPES,
   isSingles: isSingles, fmt: fmt, fmtLabel: fmtLabel, assignPools: assignPools, poolsOf: poolsOf,
   build: build, gameIds: gameIds, standings: standings, mixPlan: mixPlan, mixGenerate: mixGenerate,
-  autoOrder: autoOrder, orderKeys: orderKeys, master: master, courtsOf: courtsOf, seqOf: seqOf, evCourts: evCourts
+  autoOrder: autoOrder, orderKeys: orderKeys, master: master, courtsOf: courtsOf, seqOf: seqOf, evCourts: evCourts, seeds: seeds
 };

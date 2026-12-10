@@ -479,7 +479,7 @@ function viewEvent() {
   var v = TModel.build(e), h = "";
   var single = evSingle(e);
   var AK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll", sched: "schedAll" };
-  var allMode = evs.length > 1 && (S.tab === "notes" || S.tab === "info" || (!!AK[S.tab] && S[AK[S.tab]] !== false));
+  var allMode = evs.length > 1 && (S.tab === "notes" || S.tab === "info" || S.tab === "me" || (!!AK[S.tab] && S[AK[S.tab]] !== false));
   var nowAll = evs.length > 1 && (S.tab === "now" || allMode);
   var nowEv = S.tab === "now" ? (nowAll && S.nowDiv && S.nowDiv !== "all" ? evs.filter(function (x) { return x.id === S.nowDiv; })[0] : null) : (allMode ? null : e);
   var se = nowEv || e;
@@ -489,9 +489,9 @@ function viewEvent() {
   h += '<div class="hd"><button class="back" data-act="home">‹</button><div class="hdmain"><h1>' + esc(t.name) + '</h1><div class="sub">' + sub + '</div></div>' +
     '<div class="tools">' + '<button class="ihelp" data-act="openhelp" aria-label="Help">?</button>' + syncChip() + '</div></div>';
 
-  var DD = { sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1, recap: 1, notes: 1, info: 1 };
+  var DD = { me: 1, sched: 1, groups: 1, bracket: 1, teams: 1, rounds: 1, standings: 1, recap: 1, notes: 1, info: 1 };
   var ALLK = { groups: "grpAll", bracket: "brkAll", recap: "recapAll", teams: "teamsAll" };
-  var NOPICK = { notes: 1, info: 1 };
+  var NOPICK = { notes: 1, info: 1, me: 1 };
   if (evs.length > 1 && DD[S.tab] && S.tab !== "sched" && !NOPICK[S.tab]) {
     var allOn = ALLK[S.tab] ? S[ALLK[S.tab]] !== false : false;
     h += divPick(evs, allOn ? "all" : e.id, !!ALLK[S.tab]);
@@ -514,9 +514,10 @@ function viewEvent() {
   if (S.tab === "recap") h += tabRecap(t, e, v);
   if (S.tab === "notes") h += tabNotes(t, e, v);
   if (S.tab === "info") h += tabInfo(t, e, v);
+  if (S.tab === "me") h += tabMe(t);
 
-  var tabs = [["now", "Now"], ["sched", "Order"], ["groups", "Groups"], ["bracket", "Bracket"], ["teams", "Teams"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
-  if (e.format === "mixer") tabs = [["now", "Now"], ["sched", "Order"], ["rounds", "Rounds"], ["standings", "Standings"], ["teams", "Players"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
+  var tabs = [["now", "Now"], ["me", "Me"], ["sched", "Order"], ["groups", "Groups"], ["bracket", "Bracket"], ["teams", "Teams"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
+  if (e.format === "mixer") tabs = [["now", "Now"], ["me", "Me"], ["sched", "Order"], ["rounds", "Rounds"], ["standings", "Standings"], ["teams", "Players"], ["recap", "Recap"], ["notes", "Say"], ["info", "Info"]];
   else if (e.format === "elim") tabs = tabs.filter(function (x) { return x[0] !== "groups"; });
   else if (!e.knockout) tabs = tabs.filter(function (x) { return x[0] !== "bracket"; });
   h += '<div class="nav"><div style="grid-template-columns:repeat(' + tabs.length + ',1fr)">' +
