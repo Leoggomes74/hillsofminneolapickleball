@@ -43,7 +43,7 @@ function syncChip() {
 
 function masthead(title, sub, back) {
   return '<div class="hd">' +
-    (back ? '<button class="back" data-act="' + (S.retScreen && (S.screen === "types" || S.screen === "dirs") ? 'backform' : 'home') + '">‹</button>' : '') +
+    (back ? '<button class="back" data-act="' + (S.retScreen && (S.screen === "types" || S.screen === "dirs" || S.screen === "themes") ? 'backform' : 'home') + '">‹</button>' : '') +
     '<div class="hdmain"><h1>' + title + '</h1><div class="sub">' + sub + '</div></div>' +
     '<div class="tools">' + syncChip() + '</div></div>';
 }
@@ -216,7 +216,8 @@ function viewForm() {
       '<div><label>End time</label><input type="time" data-field="endTime" value="' + esc(f.endTime) + '"></div></div>';
     h += '<div class="fsec"><label>Results passcode</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-field="scorePin" value="' + esc(f.scorePin || '') + '" maxlength="4" placeholder="4 digits, e.g. 2610">' +
       '<div class="fnote">Give this to scorekeepers. It only enters and clears game results for this tournament \u2014 no setup, registration or other changes. Leave blank to allow only the organizer passcode.</div></div>';
-    h += '<div class="facts" style="margin:4px 0 0;grid-template-columns:1fr 1fr;display:grid"><button type="button" class="fbtn ghost" data-act="opentypes">⚙ Manage event types</button><button type="button" class="fbtn ghost" data-act="opendirs">👤 Manage directors</button></div>';
+    h += themeField(f);
+    h += '<div class="facts" style="margin:4px 0 0;grid-template-columns:1fr 1fr;display:grid"><button type="button" class="fbtn ghost" data-act="opentypes">⚙ Manage event types</button><button type="button" class="fbtn ghost" data-act="opendirs">👤 Manage directors</button><button type="button" class="fbtn ghost" data-act="openthemes" style="grid-column:1/-1">🎨 Manage themes</button></div>';
     G.general = h; h = _h;
     var _h = h; h = "";
     h += '<div class="fsec"><label>Address</label><input type="text" data-field="address" value="' + esc(f.address) + '" maxlength="120" placeholder="Venue name and street"></div>';
@@ -1620,10 +1621,12 @@ function render() {
   else if (S.screen === "invite") h = viewInvite();
   else if (S.screen === "types") h = viewTypes();
   else if (S.screen === "dirs") h = viewDirs();
+  else if (S.screen === "themes") h = viewThemes();
   else if (S.screen === "new" || S.screen === "edit") h = S.form ? viewForm() : viewHome();
   else h = viewEvent();
   h += sheet() + teamSheet() + courtSheet() + qualSheet() + gate() + confirmBox();
   if (S.toast) h += '<div class="toast"><span>' + esc(S.toast) + '</span></div>';
+  applyTheme(currentTheme());
   document.getElementById("app").innerHTML = h;
   if (S.screen === "invite") {
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawInvite);

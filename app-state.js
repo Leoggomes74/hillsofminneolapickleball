@@ -256,6 +256,7 @@ function blankForm() {
     regActive: true, requireTeamName: true, waiverOn: true, waiverText: WAIVER_DEFAULT,
     courtCount: 2, courtNames: ["Court 1", "Court 2"],
     seqMode: "alternate", seqDivOrder: "setup", seqByDay: true, seqStages: true,
+    themeId: "default",
     date: new Date().toISOString().slice(0, 10), time: "08:00", endDate: "", endTime: "",
     address: "", city: "", state: "", zip: "", phone: "", email: "",
     events: [blankEvent()], step: 1, error: ""
@@ -311,6 +312,7 @@ function openEdit(id) {
       courtCount: t.courtCount || 0, courtNames: (TModel.courtsOf(t) || []).slice(),
       seqMode: TModel.seqOf(t).mode, seqDivOrder: TModel.seqOf(t).divOrder, seqByDay: TModel.seqOf(t).byDay, seqStages: TModel.seqOf(t).stages,
       seqWas: JSON.stringify(TModel.seqOf(t)),
+      themeId: t.themeId && themeOf(t.themeId).id === t.themeId ? t.themeId : "default",
       date: t.date || "", time: t.time || "", endDate: t.endDate || "", endTime: t.endTime || "",
       address: t.address || "", city: t.city || "", state: t.state || "", zip: t.zip || "", phone: t.phone || "", email: t.email || "", scorePin: t.scorePin || "",
       events: evsOf(t).map(function (e) {
@@ -402,6 +404,7 @@ function submitForm() {
     courtNames: (f.courtNames || []).map(function (n) { return String(n || "").trim(); }),
     seqMode: f.seqMode === "block" ? "block" : "alternate", seqDivOrder: f.seqDivOrder === "time" ? "time" : "setup",
     seqByDay: f.seqByDay !== false, seqStages: f.seqStages !== false,
+    themeId: f.themeId || "default",
     events: f.events.map(function (e) {
       var single = evSingle(e);
       return {
@@ -468,7 +471,8 @@ document.addEventListener("click", function (e) {
   if (act === "pickev") { S.evId = val; S.editing = null; window.scrollTo(0, 0); return render(); }  if (act === "home") { S.screen = "home"; S.tourId = null; S.evId = null; S.menu = null; S.form = null; window.scrollTo(0, 0); return render(); }
   if (act === "tab") { S.tab = val; S.editing = null; window.scrollTo(0, 0); return render(); }
   if (act === "new") return openNew();
-  if (act === "backform") { S.screen = S.retScreen || "home"; S.retScreen = null; window.scrollTo(0, 0); return render(); }
+  if (themeAct(act, val)) return;
+  if (act === "backform") { S.thDraft = null; S.screen = S.retScreen || "home"; S.retScreen = null; window.scrollTo(0, 0); return render(); }
   if (act === "edit") return openEdit(val);
   if (act === "menu") { S.menu = S.menu === val ? null : val; return render(); }
   if (act === "closemenu") { S.menu = null; return render(); }
@@ -847,8 +851,9 @@ document.addEventListener("click", function (e) {
 });
 
 document.addEventListener("input", function (e) {
-  var el = e.target.closest("[data-field],[data-ef],[data-num],[data-team],[data-note],[data-tf],[data-nt],[data-reg],[data-tform],[data-inv],[data-cn],[data-wl],[data-nd],[data-dd],[data-fd],[data-ft]");
+  var el = e.target.closest("[data-field],[data-ef],[data-num],[data-team],[data-note],[data-tf],[data-nt],[data-reg],[data-tform],[data-inv],[data-cn],[data-wl],[data-nd],[data-dd],[data-fd],[data-ft],[data-th]");
   if (!el) return;
+  if (el.hasAttribute("data-th")) { themeInput(el); return; }
   if (el.hasAttribute("data-cn")) { S.form.courtNames[+el.getAttribute("data-cn")] = el.value; return; }
   if (el.hasAttribute("data-num")) {
     var raw = el.value.replace(/[^0-9]/g, "").slice(0, 2);
