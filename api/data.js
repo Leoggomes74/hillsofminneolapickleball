@@ -292,6 +292,7 @@ function sanitizeTournament(body, existing) {
     courtCount: Math.max(0, Math.min(12, parseInt(body.courtCount, 10) || 0)),
     courtNames: (Array.isArray(body.courtNames) ? body.courtNames : []).slice(0, 12).map(n => clean(n, 24)),
     courtMap: existing ? existing.courtMap || {} : {},
+    themeId: clean(body.themeId, 40) || "default",
     seqMode: body.seqMode === "block" ? "block" : "alternate",
     seqDivOrder: body.seqDivOrder === "time" ? "time" : "setup",
     seqByDay: body.seqByDay !== false,
@@ -360,6 +361,31 @@ export default async function (req, res) {
       }
       const t = await writeDb(db);
       return res.status(200).json({ t, db: pub(db, isAdmin) });
+    }
+
+    // ---- themes master list -----------------------------------------------------
+    if (a === "addTheme" || a === "updateTheme" || a === "removeTheme") {
+      db.themes = Array.isArray(db.themes) ? db.themes : [];
+      const HEX = /^#[0-9a-f]{6}$/i, PAT = ["none", "snow", "candy", "confetti", "stars"];
+      let newId = "";
+      if (a !== "removeTheme") {
+        const th = { name: clean(body.name, 40), dark: String(body.dark || ""), primary: String(body.primary || ""), accent: String(body.accent || ""), bg: String(body.bg || ""), pattern: PAT.includes(body.pattern) ? body.pattern : "none" };
+        if (!th.name) return res.status(400).json({ error: "theme name required" });
+        if (![th.dark, th.primary, th.accent, th.bg].every(c => HEX.test(c))) return res.status(400).json({ error: "invalid color" });
+        if (a === "addTheme") {
+          newId = "th" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+          db.themes.push({ id: newId, ...th });
+        } else {
+          const cur = db.themes.find(x => x.id === body.id);
+          if (!cur) return res.status(404).json({ error: "no such theme" });
+          Object.assign(cur, th);
+        }
+      } else {
+        if (db.tournaments.some(t => t.themeId === body.id)) return res.status(409).json({ error: "theme is used by a tournament" });
+        db.themes = db.themes.filter(x => x.id !== body.id);
+      }
+      const t = await writeDb(db);
+      return res.status(200).json({ t, db: pub(db, isAdmin), id: newId });
     }
 
     // ---- tournament director master list ---------------------------------------
