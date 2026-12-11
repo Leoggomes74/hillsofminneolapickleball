@@ -605,16 +605,7 @@ document.addEventListener("click", function (e) {
   // ---- court order ----
   if (act === "mvup" || act === "mvdn") {
     var tm = tour(); if (!tm) return;
-    return needPin(function () {
-      var keys = TModel.master(tm).map(function (r) { return r.key; }), i = +val, j = act === "mvup" ? i - 1 : i + 1;
-      if (j < 0 || j >= keys.length) return;
-      var mrows = TModel.master(tm), sq = TModel.seqOf(tm), ri = mrows[i], rj = mrows[j];
-      if (sq.byDay && ri.day !== rj.day) { toast("Games stay on their division's day"); return; }
-      if (sq.stages ? ri.stageRank !== rj.stageRank : (ri.ev.id === rj.ev.id && ri.stageRank !== rj.stageRank)) { toast("Pool, semifinals, third place and final stay in that order"); return; }
-      var sw = keys[i]; keys[i] = keys[j]; keys[j] = sw;
-      tm.order = keys; cacheDb(); render();
-      post({ action: "setOrder", tournamentId: tm.id, order: keys });
-    });
+    return needPin(function () { moveGame(tm, +val, act === "mvup" ? +val - 1 : +val + 1); });
   }
   if (act === "courtpick") { S.courtPick = val; return render(); }
   if (act === "seqset" && S.form) {
@@ -980,3 +971,89 @@ document.addEventListener("change", function (e) {
   window.scrollTo(0, 0);
   render();
 });
+
+// ---- running order: move a game from position i to j (tournament-wide) ----
+function moveGame(tm, i, j) {
+  var mrows = TModel.master(tm), n = mrows.length;
+  if (i === j || i < 0 || j < 0 || i >= n || j >= n) return false;
+  var sq = TModel.seqOf(tm), ri = mrows[i], lo = Math.min(i, j), hi = Math.max(i, j), k;
+  for (k = lo; k <= hi; k++) {
+    var rk = mrows[k]; if (k === i) continue;
+    if (sq.byDay && rk.day !== ri.day) { toast("Games stay on their division's day"); return false; }
+    if (sq.stages ? rk.stageRank !== ri.stageRank : (rk.ev.id === ri.ev.id && rk.stageRank !== ri.stageRank)) { toast("Pool, semifinals, third place and final stay in that order"); return false; }
+  }
+  var keys = mrows.map(function (r) { return r.key; }), mv = keys.splice(i, 1)[0];
+  keys.splice(j, 0, mv);
+  tm.order = keys; cacheDb(); render();
+  post({ action: "setOrder", tournamentId: tm.id, order: keys });
+  return true;
+}
+
+// ---- drag and drop on the Order tab (mouse + touch, via pointer events) ----
+(function () {
+  var D = null;
+  function rowsList() { return Array.prototype.slice.call(document.querySelectorAll(".srow[data-row]")); }
+  function clearMarks() { rowsList().forEach(function (r) { r.classList.remove("dropa", "dropb"); }); }
+  function target(y) {
+    var rows = rowsList().filter(function (r) { return r !== D.row; }), best = null;
+    for (var k = 0; k < rows.length; k++) {
+      var b = rows[k].getBoundingClientRect();
+      if (y < b.top + b.height / 2) { best = { row: rows[k], before: true }; break; }
+      best = { row: rows[k], before: false };
+    }
+    return best;
+  }
+  function autoScroll() {
+    if (!D) return;
+    var edge = 70, vh = window.innerHeight, dy = 0;
+    if (D.y < edge) dy = -Math.ceil((edge - D.y) / 5);
+    else if (D.y > vh - edge - 70) dy = Math.ceil((D.y - (vh - edge - 70)) / 5);
+    if (dy) { window.scrollBy(0, dy); move(D.y); }
+    D.raf = requestAnimationFrame(autoScroll);
+  }
+  function move(y) {
+    D.y = y;
+    D.row.style.transform = "translateY(" + (y - D.startY + (window.scrollY - D.startScroll)) + "px)";
+    clearMarks();
+    D.tgt = target(y);
+    if (D.tgt) D.tgt.row.classList.add(D.tgt.before ? "dropa" : "dropb");
+  }
+  function end(cancel) {
+    if (!D) return;
+    cancelAnimationFrame(D.raf);
+    var from = D.from, tg = D.tgt, moved = D.active;
+    D.row.classList.remove("dragging"); D.row.style.transform = "";
+    document.body.classList.remove("dragon");
+    clearMarks(); D = null; S.dragging = false;
+    if (S.renderPending) { S.renderPending = false; render(); }
+    if (cancel || !moved || !tg) return;
+    var to = +tg.row.getAttribute("data-row");
+    // Translate "drop before/after row X" into the final index once the game is removed.
+    var j = tg.before ? (to > from ? to - 1 : to) : (to > from ? to : to + 1);
+    if (j === from) return;
+    var tm = tour(); if (!tm) return;
+    needPin(function () { moveGame(tm, from, j); });
+  }
+  document.addEventListener("pointerdown", function (e) {
+    var h = e.target.closest("[data-drag]");
+    if (!h || (e.pointerType === "mouse" && e.button !== 0)) return;
+    var row = h.closest(".srow"); if (!row) return;
+    e.preventDefault();
+    D = { from: +h.getAttribute("data-drag"), row: row, startY: e.clientY, startScroll: window.scrollY, y: e.clientY, active: false, id: e.pointerId };
+    try { h.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (!D || e.pointerId !== D.id) return;
+    if (!D.active) {
+      if (Math.abs(e.clientY - D.startY) < 6) return;
+      D.active = true; S.dragging = true;
+      D.row.classList.add("dragging"); document.body.classList.add("dragon");
+      D.raf = requestAnimationFrame(autoScroll);
+    }
+    e.preventDefault();
+    move(e.clientY);
+  }, { passive: false });
+  document.addEventListener("pointerup", function (e) { if (D && e.pointerId === D.id) end(false); });
+  document.addEventListener("pointercancel", function () { end(true); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") end(true); });
+})();

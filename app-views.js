@@ -815,7 +815,7 @@ function tabSched(t, cur, v) {
         : '<button class="cch' + (r.courtManual ? ' man' : '') + '" data-act="courtpick" data-val="' + r.key + '">' + esc(r.courtName) + '</button>')
       : '';
     var cls = "srow" + (m.status === "done" ? " done" : "") + (m.status === "live" ? " onair" : "") + (r.courtName ? " hascrt" : "");
-    h += '<div class="' + cls + '"><div class="sno">' + r.court + '</div>' +
+    h += '<div class="' + cls + '" data-row="' + i + '">' + (t.locked ? '<div class="sno">' + r.court + '</div>' : '<div class="sno grip" data-drag="' + i + '" title="Drag to move"><span>' + r.court + '</span><i aria-hidden="true">⋮⋮</i></div>') +
       '<' + (tappable ? 'button' : 'div') + ' class="sbody"' + (tappable ? ' data-act="schedscore" data-val="' + r.key + '"' : '') + '>' +
         '<div class="stop"><span class="chip ev">' + esc(typeName(r.ev.eventTypeId)) + '</span>' +
         '<span class="sgno">Game #' + m.no + '</span>' +
@@ -836,6 +836,9 @@ function tabSched(t, cur, v) {
     h += '<div class="empty small">' + (all
       ? 'Automatic order alternates between the ' + evs.length + ' events round by round, then runs the semifinals, third-place matches and finals.'
       : 'Showing ' + esc(typeName(cur.eventTypeId)) + ' only — the numbers are still this match’s place in the whole tournament, and moving one swaps it with its tournament-wide neighbour.') + '</div>';
+  }
+  if (!t.locked) {
+    h += '<div class="empty small">Drag a game by its number to move it, or use ▲ ▼. Games stay within their day and stage.</div>';
   }
   return h + '<div class="pad"></div>';
 }
@@ -1628,6 +1631,7 @@ function confirmBox() {
 }
 
 function render() {
+  if (S.dragging) { S.renderPending = true; return; }
   var h = "";
   if (S.screen === "home") h = viewHome();
   else if (S.screen === "print") h = viewPrint();
