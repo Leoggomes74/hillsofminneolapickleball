@@ -625,7 +625,7 @@ function pub(db, isAdmin) {
     directors: (db.directors || []).map(d => ({ id: d.id, first: d.first, last: d.last })),
     // Club players: names only. Contact details and ratings are for organizers.
     players: (db.players || []).map(p => ({ id: p.id, name: p.name })),
-    tournaments: (db.tournaments || []).map(x => { const { scorePin, waivers, ...rest } = x; return { ...rest, waivers: (waivers || []).map(w => ({ player: w.player, at: w.at, paper: !!w.paper })) }; }) };
+    tournaments: (db.tournaments || []).map(x => { const { scorePin, waivers, partners, ...rest } = x; return { ...rest, partners: (partners || []).map(({ kh, ...pp }) => pp), waivers: (waivers || []).map(w => ({ player: w.player, at: w.at, paper: !!w.paper })) }; }) };
 }
 
 // Atomic compare-and-set save. Also keeps one backup per day (UTC): the first
@@ -949,7 +949,7 @@ const TOO_MANY = { error: "Too many wrong passcodes. Wait 15 minutes and try aga
 // ---- limits on the forms anyone can use (no passcode) -------------------------
 // Per device (IP), per 10 minutes. Organizers (correct passcode) are not limited.
 // Generous enough for a few players sharing one Wi-Fi; they slow down mass fakes.
-const OPEN_LIMITS = { register: 8, waitlist: 8, note: 6, signWaiver: 30, waiverCode: 10, joinCode: 10, joinClub: 20, pushSub: 40, pushUnsub: 40, pushTest: 10, scoreReport: 30 };
+const OPEN_LIMITS = { register: 8, waitlist: 8, note: 6, signWaiver: 30, waiverCode: 10, joinCode: 10, joinClub: 20, pushSub: 40, pushUnsub: 40, pushTest: 10, scoreReport: 30, checkSelf: 40, partnerAdd: 8, partnerDel: 20 };
 const OPEN_WINDOW = 10 * 60;
 async function openLimited(space, req, action) {
   const max = OPEN_LIMITS[action];
@@ -1228,8 +1228,8 @@ async function handleOrgAdmin(req, res, body, attempt) {
 
 async function handlePost(space, req, res, body, attempt) {
   {
-    const OPEN = new Set(["note", "register", "waitlist", "signWaiver", "waiverCode", "joinCode", "joinClub", "pushSub", "pushUnsub", "pushTest", "scoreReport"]);   // actions that need no passcode
-    const SCORE_ONLY = new Set(["score", "clearScore", "scoreApprove", "scoreReject"]);      // actions a tournament's results passcode may do
+    const OPEN = new Set(["note", "register", "waitlist", "signWaiver", "waiverCode", "joinCode", "joinClub", "pushSub", "pushUnsub", "pushTest", "scoreReport", "checkSelf", "partnerAdd", "partnerDel"]);   // actions that need no passcode
+    const SCORE_ONLY = new Set(["score", "clearScore", "scoreApprove", "scoreReject", "checkSet"]);      // actions a tournament's results passcode may do
     const pin = String(body.pin || "").slice(0, 16);
     const { db } = await readDb(space);
     const organizerCode = p => isOrganizerCode(space, p) || sameSecret(p, ADMIN_PIN);
@@ -1348,8 +1348,10 @@ async function handlePost(space, req, res, body, attempt) {
       const P = db.players, byId = id => P.find(p => p.id === clean(id, 24));
       const fields = () => {
         const out = { name: clean(body.name, 40), email: clean(body.email, 80), phone: clean(body.phone, 30),
-          ecName: clean(body.ecName, 60), ecPhone: clean(body.ecPhone, 30), rating: clean(body.rating, 5) };
+          ecName: clean(body.ecName, 60), ecPhone: clean(body.ecPhone, 30), rating: clean(body.rating, 5),
+          duprId: clean(body.duprId, 12).replace(/\s+/g, "").toUpperCase() };
         if (!out.name) return [null, "the player needs a name"];
+        if (out.duprId && !/^[A-Z0-9]{4,12}$/.test(out.duprId)) return [null, "a DUPR ID is letters and numbers only, like ABC123"];
         if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) return [null, "check the email address"];
         if (out.rating && !RATING_RE.test(out.rating)) return [null, "rating must be a number from 1.0 to 8.0"];
         return [out, ""];
@@ -1373,7 +1375,7 @@ async function handlePost(space, req, res, body, attempt) {
         const p = byId(body.id); if (!p) return res.status(404).json({ error: "no such player" });
         const [f, err] = fields(); if (err) return res.status(400).json({ error: err });
         const other = nameTaken(f.name, p.id); if (other) return res.status(409).json({ error: "\u201c" + other.name + "\u201d already has that name \u2014 merge the two instead" });
-        ["email", "phone", "ecName", "ecPhone", "rating"].forEach(k => { if (f[k]) p[k] = f[k]; else delete p[k]; });
+        ["email", "phone", "ecName", "ecPhone", "rating", "duprId"].forEach(k => { if (f[k]) p[k] = f[k]; else delete p[k]; });
         delete p.review;   // an organizer saved it: reviewed
         if (f.name !== p.name) { retargetPlayer(db, new Set([p.id]), { id: p.id, name: f.name }); p.name = f.name; }
         id = p.id;
@@ -1382,7 +1384,7 @@ async function handlePost(space, req, res, body, attempt) {
         if (!from || !into) return res.status(404).json({ error: "no such player" });
         if (from === into) return res.status(400).json({ error: "pick two different players" });
         retargetPlayer(db, new Set([from.id]), into);
-        ["email", "phone", "ecName", "ecPhone", "rating"].forEach(k => { if (!into[k] && from[k]) into[k] = from[k]; });
+        ["email", "phone", "ecName", "ecPhone", "rating", "duprId"].forEach(k => { if (!into[k] && from[k]) into[k] = from[k]; });
         db.players = P.filter(p => p !== from);
         db.notDup = (db.notDup || []).filter(k => !k.split("|").includes(from.id));
         id = into.id;
@@ -1754,6 +1756,91 @@ async function handlePost(space, req, res, body, attempt) {
       return res.status(200).json({ t, db: pub(db, isAdmin) });
     }
 
+    // ---- tournament-day check-in -------------------------------------------
+    if (a === "checkSelf" || a === "checkSet" || a === "checkOpen") {
+      const tour = find(body.tournamentId);
+      if (!tour) return res.status(404).json({ error: "no such tournament" });
+      if (tour.archived) return res.status(409).json({ error: "This tournament is over." });
+      tour.checkin = tour.checkin && typeof tour.checkin === "object" ? tour.checkin : {};
+      if (a === "checkOpen") tour.checkinOpen = !!body.on;
+      else {
+        const people = tourPeople(tour, false), k = pNorm(body.name);
+        if (!people.has(k)) return res.status(404).json({ error: "That name isn\u2019t in this tournament." });
+        if (a === "checkSelf") {
+          if (!tour.checkinOpen || tour.locked) return res.status(409).json({ error: "Check-in isn\u2019t open." });
+          if (!tour.checkin[k]) tour.checkin[k] = { at: Date.now(), self: true };
+        } else if (body.on) tour.checkin[k] = { at: Date.now() };
+        else delete tour.checkin[k];
+      }
+      const t = await writeDb(db);
+      return res.status(200).json({ t, db: pub(db, isAdmin) });
+    }
+    // ---- partner finder ---------------------------------------------------
+    if (a === "partnerAdd" || a === "partnerDel") {
+      const tour = find(body.tournamentId);
+      if (!tour) return res.status(404).json({ error: "no such tournament" });
+      tour.partners = Array.isArray(tour.partners) ? tour.partners : [];
+      if (a === "partnerDel") {
+        const id = clean(body.id, 24), tok = String(body.token || "").slice(0, 64);
+        const i = tour.partners.findIndex(x => x.id === id);
+        if (i < 0) return res.status(404).json({ error: "Already removed." });
+        if (!isAdmin && !(tok && tour.partners[i].kh === sha(tok))) return res.status(403).json({ error: "Only the person who posted it can remove it." });
+        tour.partners.splice(i, 1);
+        const t = await writeDb(db);
+        return res.status(200).json({ t, db: pub(db, isAdmin) });
+      }
+      const ev = findEv(tour, body.eventId);
+      if (!ev) return res.status(404).json({ error: "no such division" });
+      if (tour.locked || tour.archived || tour.regActive === false || ev.regOpen === false) return res.status(409).json({ error: "Registration is closed." });
+      const name = clean(body.name, 40), note = clean(body.note, 100), contact = clean(body.contact, 60);
+      if (name.split(/\s+/).length < 2) return res.status(400).json({ error: "Enter your first and last name." });
+      // Posts from people now registered in that division go away.
+      const inDiv = e => tourPeople({ events: [e] }, false);
+      tour.partners = tour.partners.filter(x => { const e = findEv(tour, x.eid); return e && !inDiv(e).has(pNorm(x.name)); });
+      if (inDiv(ev).has(pNorm(name))) return res.status(409).json({ error: "You\u2019re already registered in this division." });
+      tour.partners = tour.partners.filter(x => !(x.eid === ev.id && pNorm(x.name) === pNorm(name)));
+      if (tour.partners.length >= 80) return res.status(409).json({ error: "The partner list is full." });
+      const token = crypto.randomBytes(16).toString("hex"), id = rid("pf");
+      tour.partners.push({ id, eid: ev.id, name, note, contact, at: Date.now(), kh: sha(token) });
+      const t = await writeDb(db);
+      return res.status(200).json({ t, db: pub(db, isAdmin), id, token });
+    }
+    // ---- DUPR results file ----------------------------------------------------
+    if (a === "duprExport") {
+      const tour = find(body.tournamentId);
+      if (!tour) return res.status(404).json({ error: "no such tournament" });
+      const lists = [db.players || []];
+      if (space.rec && space.rec.inter && (space.rec.members || []).length) {
+        const raws = (await kv(["MGET", ...space.rec.members.map(x => "org:" + x + ":db")])) || [];
+        raws.forEach(x => { try { const d = x ? JSON.parse(x) : null; if (d && Array.isArray(d.players)) lists.push(d.players); } catch { /* skip */ } });
+      }
+      const dupr = n => { for (const l of lists) { const p = l.find(x => x && normName(x.name) === normName(n) && x.duprId); if (p) return p.duprId; } return ""; };
+      const typeName = id => { const x = (db.eventTypes || []).find(y => y.id === id); return x ? x.name : ""; };
+      const TM = await tmodel();
+      const rows = TM.master(JSON.parse(JSON.stringify(tour))).filter(r => r.m.status === "done" && r.m.winner);
+      const q = v => { const x = String(v == null ? "" : v); return /^[=+\-@\t\r]/.test(x) ? "'" + x : x; };
+      const csvCell = v => '"' + q(v).replace(/"/g, '""') + '"';
+      const head = ["Match Type", "Event", "Bracket", "Date", "Year", "Month", "Day",
+        "Team A Player 1", "Team A Player 1 DUPR ID", "Team A Player 2", "Team A Player 2 DUPR ID",
+        "Team B Player 1", "Team B Player 1 DUPR ID", "Team B Player 2", "Team B Player 2 DUPR ID", "Winning Team"];
+      for (let i = 1; i <= 5; i++) head.push("Team A Game " + i + " Score", "Team B Game " + i + " Score");
+      const out = [head.map(csvCell).join(",")], missing = new Set();
+      let skipped = 0;
+      for (const r of rows) {
+        const [sa, sb] = rowSides(r), m = r.m;
+        const okSide = x => x.length >= 1 && x.length <= 2 && x.every(n => String(n).trim().split(/\s+/).length >= 2);
+        if (!okSide(sa) || !okSide(sb) || sa.length !== sb.length) { skipped++; continue; }
+        const day = r.ev.date || tour.date || "", d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+        const games = (m.games || []).filter(g => g.status === "done").slice(0, 5);
+        const cells = [sa.length === 1 ? "S" : "D", tour.name, typeName(r.ev.eventTypeId) + (m.stageLabel ? " - " + m.stageLabel : ""), day,
+          d ? +d[1] : "", d ? +d[2] : "", d ? +d[3] : ""];
+        [sa, sb].forEach(side => { for (let i = 0; i < 2; i++) { const n = side[i] || "", id = n ? dupr(n) : ""; if (n && !id) missing.add(n); cells.push(n, id); } });
+        cells.push(m.winner === m.teamA ? "A" : "B");
+        for (let i = 0; i < 5; i++) cells.push(games[i] ? games[i].a : "", games[i] ? games[i].b : "");
+        out.push(cells.map(csvCell).join(","));
+      }
+      return res.status(200).json({ ok: true, csv: out.join("\r\n") + "\r\n", matches: out.length - 1, skipped, missing: [...missing].sort() });
+    }
     // ---- players enter their own scores; the desk approves each -------------
     if (a === "scoreReport") {
       const tour = find(body.tournamentId);
@@ -1925,6 +2012,7 @@ async function handlePost(space, req, res, body, attempt) {
       copy.notes = [];
       copy.waivers = [];
       copy.reports = {};
+      copy.partners = []; copy.checkin = {}; copy.checkinOpen = false;
       copy.locked = false;
       copy.archived = false;
       copy.createdAt = Date.now();
