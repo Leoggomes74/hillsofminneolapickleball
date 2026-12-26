@@ -864,6 +864,10 @@ document.addEventListener("click", function (e) {
   if (act === "setformat") {
     var pf = val.split(":"), evfmt = S.form.events[+pf[0]];
     evfmt.format = pf[1] === "elim" || pf[1] === "mixer" ? pf[1] : "pools";
+    if (pf[1] === "clubs") {
+      if (!evfmt.crossClub) evfmt.knockout = false;   // a club match is usually just the club games
+      evfmt.crossClub = true; evfmt.poolCount = 1; evfmt.teams.forEach(function (x) { x.pool = 0; });
+    } else evfmt.crossClub = false;
     if (evfmt.format === "mixer") { evfmt.poolCount = 1; evfmt.teams.forEach(function (x) { x.pool = 0; }); mixLink(evfmt, "mixRounds"); }
     return render();
   }

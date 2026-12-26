@@ -362,26 +362,28 @@ function viewForm() {
             ? 'Games of this division only go to ' + ecs.map(function (ci) { return esc(f.courtNames[ci] || ('Court ' + (ci + 1))); }).join(', ') + '. Other divisions can share these courts.'
             : 'Games can go to any court.') + '</div></div>';
       }
-      var isMix = e.format === "mixer", isElim = e.format === "elim", isPools = !isMix && !isElim;
+      var isMix = e.format === "mixer", isElim = e.format === "elim", isPools = !isMix && !isElim, isCC = isPools && !!e.crossClub && icOn();
       if (isMix) h += '<div class="fsec"><label>Players now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
-      else if (isPools && e.crossClub && icOn()) h += '<div class="fsec"><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="64" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
+      else if (isCC) h += '<div class="fsec"><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="64" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
       else h += '<div class="fsec two"><div><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>' +
         '<div><label>' + (isElim ? 'Brackets' : 'Pools') + '</label><input type="number" min="1" max="8" data-ef="' + i + ':poolCount" value="' + e.poolCount + '"></div></div>';
       h += '<div class="fsec check"><label><input type="checkbox" data-ef="' + i + ':regOpen"' + (e.regOpen ? ' checked' : '') + '> Let people register themselves</label>' +
         '<div class="fnote">' + (e.regOpen
-          ? (isMix ? 'Players sign up one by one on the Players page — no passcode, no partner needed.' : 'Anyone can add their team on the Teams page — no passcode. Entries drop into the emptiest pool and you can edit or remove them here afterwards.')
+          ? (isMix ? 'Players sign up one by one on the Players page — no passcode, no partner needed.' : e.crossClub && icOn() && !isElim ? 'Anyone can add their pair on the Teams page, picking their club — no passcode. New pairs join the club games by themselves, and you can edit or remove them here afterwards.' : 'Anyone can add their team on the Teams page — no passcode. Entries drop into the emptiest pool and you can edit or remove them here afterwards.')
           : 'Closed — only you can add entries, with the Entries button.') + '</div></div>';
       if (e.regOpen) {
         h += '<div class="fsec"><label>Maximum entries (0 = no limit)</label><input type="number" min="0" max="32" data-ef="' + i + ':maxTeams" value="' + (e.maxTeams || 0) + '"></div>';
       }
       h += '<div class="fsec"><label>Format</label><div class="pools">' +
-        '<button type="button" class="pbtn wide' + (isPools ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':pools">Pool play' + (isPools ? " + knockout" : "") + '</button>' +
+        '<button type="button" class="pbtn wide' + (isPools && !isCC ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':pools">Pool play</button>' +
+        (icOn() ? '<button type="button" class="pbtn wide' + (isCC ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':clubs">Club vs. club</button>' : '') +
         '<button type="button" class="pbtn wide' + (isElim ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':elim">Single elimination</button>' +
         '<button type="button" class="pbtn wide' + (isMix ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':mixer">Individual round robin</button></div>' +
         '<div class="fnote">' + (isElim
           ? 'Straight knockout from the first round — one loss and you\u2019re out. No round robin.'
           : isMix ? 'Players register on their own. The app draws random partners and opponents every round, and players are ranked individually.'
-          : 'Round robin pools, then a knockout stage to decide the placings.') + '</div></div>';
+          : isCC ? 'Every ' + (single ? 'player' : 'pair') + ' plays every ' + (single ? 'player' : 'pair') + ' from the other club(s), never their own club. One group, no pools to arrange.'
+          : 'Round robin pools, with an optional knockout stage to decide the placings.') + '</div></div>';
       if (isMix) {
         h += '<div class="fsec two" style="grid-template-columns:1fr 1fr 1fr"><div><label>Rounds</label><input type="number" min="1" max="30" data-ef="' + i + ':mixRounds" value="' + esc(String(e.mixRounds)) + '"></div>' +
           '<div><label>Games per player</label><input type="number" min="1" max="30" data-ef="' + i + ':mixGames" value="' + esc(String(e.mixGames)) + '"></div>' +
@@ -400,7 +402,7 @@ function viewForm() {
         h += thirdCheck(e, i);
         h += '<div class="fsec"><label>Match format</label>' + selectEl("data-ef", i + ":koFormat", e.koFormat, fmtOpts) + '</div>';
         h += '<div class="fsec last"><label>Final format</label>' + selectEl("data-ef", i + ":finalFormat", e.finalFormat, fmtOpts) + '</div>';
-      } else if (e.crossClub && icOn()) {
+      } else if (isCC) {
         h += ccBox(e, i, single);
         var rep0 = TModel.poolRepeat(e);
         h += '<div class="fsec"><label>Times to play each opponent</label><div class="pools">' + [1, 2].map(function (n) {
@@ -415,7 +417,6 @@ function viewForm() {
           h += '<div class="fsec last"><label>Final format</label>' + selectEl("data-ef", i + ":finalFormat", e.finalFormat, fmtOpts) + '</div>';
         }
       } else {
-        if (icOn()) h += ccBox(e, i, single);
         h += '<div class="fnote">' + (e.teamCount ? e.teamCount + ' ' + (single ? 'players' : 'teams') : 'No entries yet') + ' in ' + e.poolCount + ' pool' + (e.poolCount > 1 ? 's' : '') +
           (e.teamCount ? ' — round robin inside each pool' + (TModel.poolRepeat(e) > 1 ? ', played ' + repeatWord(TModel.poolRepeat(e)) : '') + ', ' + roundRobinCount(e) + ' matches.' : ' — the schedule builds itself as people register.') + '</div>';
         var rep = TModel.poolRepeat(e);
@@ -496,17 +497,15 @@ function mixBlurb(n, R, G, C) {
 }
 // Club vs. club switch for inter-club divisions, with how many games it makes.
 function ccBox(e, i, single) {
-  var on = !!e.crossClub, unit = single ? 'player' : 'pair';
-  var h = '<div class="fsec check"><label><input type="checkbox" data-ef="' + i + ':crossClub"' + (on ? ' checked' : '') + '> Club vs. club \u2014 ' + unit + 's only play the other club</label>';
-  if (!on) return h + '<div class="fnote">Turn on for a club match: every ' + unit + ' plays every ' + unit + ' from the other club(s), never their own club. One group, no pools to arrange.</div></div>';
+  var unit = single ? 'player' : 'pair', h = '<div class="fsec">';
   var teams = (e.teams || []).filter(function (t) { return t && t.name; }), by = {};
   teams.forEach(function (t) { var k = t.club || '?'; by[k] = (by[k] || 0) + 1; });
   var keys = Object.keys(by), games = 0;
   for (var a = 0; a < keys.length; a++) for (var b = a + 1; b < keys.length; b++) games += by[keys[a]] * by[keys[b]];
   games *= TModel.poolRepeat(e);
   var split = keys.map(function (k) { return by[k] + ' ' + (k === '?' ? 'with no club' : esc(icName(k))); }).join(' \u00b7 ');
-  return h + '<div class="fnote">Every ' + unit + ' plays every ' + unit + ' from the other club(s)' + (TModel.poolRepeat(e) > 1 ? ' twice' : ' once') + ', never their own club.' +
-    (teams.length ? ' Now: ' + split + ' \u2014 <b>' + games + ' game' + (games === 1 ? '' : 's') + '</b>.' : ' The games build themselves as ' + unit + 's are added.') +
+  return h + '<label>Games</label><div class="fnote" style="margin-top:0">' +
+    (teams.length ? split + ' \u2014 <b>' + games + ' game' + (games === 1 ? '' : 's') + '</b>' + (TModel.poolRepeat(e) > 1 ? ' (every opponent twice)' : '') + '.' : 'The games build themselves as ' + unit + 's are added.') +
     ' The Clubs tab keeps the club score.</div></div>';
 }
 function roundRobinCount(e) {
@@ -780,7 +779,7 @@ function viewHelp() {
     '<li><b>Game numbers</b> — after moving games or rebuilding the order, tap <b>Renumber games to match this order</b> on the Order tab so games are numbered 1, 2, 3\u2026 in the running order. It shows only when the numbers no longer match.</li>' +
     '<li><b>Printable score sheets</b> — from the Order tab.</li>' +
     '<li><b>Inter-club tournaments</b> — a club marked inter-club by the DinkCup administrator plays tournaments between its member clubs. Every team picks the club it plays for; both players must come from that club (players on no club\u2019s list pick the club they play for, and are added to that club\u2019s player list as <b>New</b>, for its organizers to keep, fix or delete under Club players). Name suggestions come from that club\u2019s player list. Registration puts teams of the same club in different pools where it can, and <b>Redistribute pools</b> in setup does the same. The <b>Clubs</b> tab adds up each club\u2019s points: placings 1st\u20134th in every division plus points per match won (set under Edit setup \u2192 Club scoring), and names the winning club once every division is decided.</li>' +
-    '<li><b>Club vs. club</b> \u2014 in an inter-club tournament, a Pool play division can be set to <b>Club vs. club</b> (Edit setup \u2192 the division). Every pair then plays every pair from the other club(s), never their own club, in one group with no pools to arrange. Setup shows how many games that makes. Players can still register themselves, and new pairs join the schedule by themselves. For a pure club match, set Club scoring to 0 for placings and 1 per win: the Clubs tab then counts the wins.</li>' +
+    '<li><b>Club vs. club</b> \u2014 in an inter-club tournament, pick <b>Club vs. club</b> as a division\u2019s format (Edit setup \u2192 Divisions \u2192 Format). Every pair then plays every pair from the other club(s), never their own club, in one group with no pools to arrange. Setup shows how many games that makes. Players can still register themselves, and new pairs join the schedule by themselves. For a pure club match, set Club scoring to 0 for placings and 1 per win: the Clubs tab then counts the wins.</li>' +
     '<li><b>Signing a waiver</b> — each player signs with their own name as registered (a parent signs with their own name for a minor), and confirms their email with a 6-digit code sent to it. No email on the phone? Sign in as organizer at the desk: the code is then not needed, so check the player is there in person. If the email or phone is already on file for another player, the signer confirms it is shared and the waiver shows <b>Check contacts</b> in the records.</li>' +
     '<li><b>Waiver records</b> — from the ⋯ menu or the Teams tab. See who hasn’t signed, every signature with contact and emergency details, and the date and time. Mark <b>Paper</b> for a paper waiver signed at the desk, or <b>Reset</b> to let a player sign again. <b>Copy link</b>, <b>Download CSV</b> or <b>Print</b>.</li>' +
     '<li><b>Teams &amp; players by division</b> — from the ⋯ menu (or <b>Printable team list</b> on the Teams tab), grouped by division and pool with waiver status.</li>' +
@@ -1620,7 +1619,7 @@ function tabInfo(t, e, v) {
     h += '<div class="erow' + (x.id === e.id && evs.length < 2 ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
       '<div class="ed">' + esc(when(x)) + '</div>' +
       '<div class="ed">' + (x.teams || []).length + (evSingle(x) ? ' players' : ' teams') + ' · ' + x.poolCount + (x.format === "elim" ? ' bracket' : ' pool') + (x.poolCount > 1 ? 's' : '') +
-      ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? 'single elimination' : ((TModel.poolRepeat(x) > 1 ? 'round robin ' + repeatWord(TModel.poolRepeat(x)) + ' · ' : '') + (x.knockout ? 'knockout' : 'pool play only'))) +
+      ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? 'single elimination' : x.crossClub ? 'club vs. club' + (TModel.poolRepeat(x) > 1 ? ', every opponent twice' : '') : ((TModel.poolRepeat(x) > 1 ? 'round robin ' + repeatWord(TModel.poolRepeat(x)) + ' · ' : '') + (x.knockout ? 'knockout' : 'pool play only'))) +
       (x.regOpen !== false && !t.locked ? ' · <b style="color:var(--green)">entries open</b>' : '') + '</div></div>' +
       '<div class="ep">' + xv.done.length + '/' + xv.scheduled + '</div></div>';
   });
