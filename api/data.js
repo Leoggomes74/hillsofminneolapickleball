@@ -56,15 +56,18 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const RESERVED_SLUGS = new Set(["admin", "api", "app", "assets", "static", "public", "help", "about", "login", "logout", "signup", "new",
   "index", "favicon", "icon", "manifest", "robots", "sitemap", "www", "dinkcup", "org", "orgs", "settings", "support"]);
 const PASS_RE = /^\d{4,12}$/;
-// Email on new Say comments (optional). Two ways to send — no domain needed for Gmail:
-//   GMAIL_USER + GMAIL_APP_PASSWORD — send from a Gmail account (app password, not your normal password)
-//   RESEND_API_KEY + MAIL_FROM      — send via resend.com (needs a verified domain)
-//   APP_URL                          — link back to the app in the email (optional)
-// With neither configured, comments still post and no email is sent.
+// Email (waiver codes, join codes, Say comments to the director, Message players).
+//   RESEND_API_KEY  — send through Resend from the verified dinkcup.com domain (used first)
+//   MAIL_FROM       — optional sender, default "DinkCup <tournaments@dinkcup.com>"
+//   MAIL_REPLY_TO   — optional reply address, default tournaments@dinkcup.com
+//   GMAIL_USER + GMAIL_APP_PASSWORD — old fallback, only used while RESEND_API_KEY is missing
+//   APP_URL         — link back to the app in the email (optional)
+// With nothing configured, everything still works and no email is sent.
 const GMAIL_USER = process.env.GMAIL_USER || "";
 const GMAIL_PASS = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
 const RESEND_KEY = process.env.RESEND_API_KEY || "";
-const MAIL_FROM = process.env.MAIL_FROM || "Tournament app <onboarding@resend.dev>";
+const MAIL_FROM = process.env.MAIL_FROM || "DinkCup <tournaments@dinkcup.com>";
+const MAIL_REPLY_TO = process.env.MAIL_REPLY_TO || "tournaments@dinkcup.com";
 const APP_URL = process.env.APP_URL || "";
 const escH = s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // At most this many comment emails per hour in total, so comment spam can't flood the inbox.
@@ -72,26 +75,28 @@ const MAIL_PER_HOUR = 30;
 // Test-only: when MAIL_OUTBOX_KEY is set, emails are added to that Redis list
 // instead of being sent. Never set it on Vercel.
 const MAIL_OUTBOX = process.env.MAIL_OUTBOX_KEY || "";
-const mailReady = () => !!(MAIL_OUTBOX || (GMAIL_USER && GMAIL_PASS) || RESEND_KEY);
+const mailReady = () => !!(MAIL_OUTBOX || RESEND_KEY || (GMAIL_USER && GMAIL_PASS));
+let RESEND = null;
+const resend = async () => { if (!RESEND) { const { Resend } = await import("resend"); RESEND = new Resend(RESEND_KEY); } return RESEND; };
+// A promise that gives up after ms, so a slow mail service can't hold a request.
+const inTime = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("timed out")), ms))]);
+const cleanReply = r => (r && /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(r) ? r : MAIL_REPLY_TO);
 // Sends one email. Returns true when the mail service accepted it.
-async function sendMail({ to, subject, html, text, fromName }) {
+async function sendMail({ to, subject, html, text, fromName, replyTo }) {
   try {
-    if (MAIL_OUTBOX) { await kv(["RPUSH", MAIL_OUTBOX, JSON.stringify({ to, subject, text })]); return true; }
+    if (MAIL_OUTBOX) { await kv(["RPUSH", MAIL_OUTBOX, JSON.stringify({ to, subject, text, from: MAIL_FROM, replyTo: cleanReply(replyTo) })]); return true; }
+    if (RESEND_KEY) {
+      const r = await inTime((await resend()).emails.send({ from: MAIL_FROM, to: [to], subject, html, text, replyTo: cleanReply(replyTo) }), 8000);
+      if (r && r.error) { console.error("email failed:", r.error.name || "", r.error.message || ""); return false; }
+      return true;
+    }
     if (GMAIL_USER && GMAIL_PASS) {
       const nodemailer = (await import("nodemailer")).default;
       const tx = nodemailer.createTransport({ service: "gmail", auth: { user: GMAIL_USER, pass: GMAIL_PASS }, connectionTimeout: 5000, socketTimeout: 6000 });
-      await tx.sendMail({ from: '"' + String(fromName || "Tournament app").replace(/["\r\n]/g, "") + '" <' + GMAIL_USER + '>', to, subject, html, text });
+      await tx.sendMail({ from: '"' + String(fromName || "DinkCup").replace(/["\r\n]/g, "") + '" <' + GMAIL_USER + '>', to, subject, html, text, replyTo: cleanReply(replyTo) });
       return true;
     }
-    if (!RESEND_KEY) return false;
-    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch("https://api.resend.com/emails", {
-      method: "POST", signal: ctl.signal,
-      headers: { Authorization: "Bearer " + RESEND_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: MAIL_FROM, to: [to], subject, html, text })
-    });
-    clearTimeout(tm);
-    return r.ok;
+    return false;
   } catch (e) { console.error("email failed:", e && e.message); return false; }
 }
 async function mailDirector(space, db, tour, note) {
@@ -178,7 +183,7 @@ async function pushTo(space, tid, subs, payload, ttl) {
   }
   const wp = await webpush(), v = await vapidKeys();
   const opts = { TTL: ttl || 900, urgency: "high", timeout: 6000,
-    vapidDetails: { subject: GMAIL_USER ? "mailto:" + GMAIL_USER : "https://dinkcup.com", publicKey: v.publicKey, privateKey: v.privateKey } };
+    vapidDetails: { subject: "mailto:" + MAIL_REPLY_TO, publicKey: v.publicKey, privateKey: v.privateKey } };
   const body = JSON.stringify(payload);
   await Promise.all(subs.map(async s => {
     try { await wp.sendNotification({ endpoint: s.e, keys: s.k }, body, opts); sent++; }
@@ -329,14 +334,28 @@ async function emailsFor(space, db, tour, names) {
 async function sendMany(list, fromName, replyTo) {
   if (!list.length) return { sent: 0, failed: 0 };
   let sent = 0, failed = 0;
-  if (MAIL_OUTBOX || !(GMAIL_USER && GMAIL_PASS)) {
-    for (const m of list) (await sendMail({ ...m, fromName })) ? sent++ : failed++;
+  if (MAIL_OUTBOX) {
+    for (const m of list) (await sendMail({ ...m, fromName, replyTo })) ? sent++ : failed++;
     return { sent, failed };
   }
+  if (RESEND_KEY) {
+    // One request per 100 emails; each player still gets their own email.
+    const rs = await resend(), rt = cleanReply(replyTo);
+    for (let i = 0; i < list.length; i += 100) {
+      const chunk = list.slice(i, i + 100);
+      try {
+        const r = await inTime(rs.batch.send(chunk.map(m => ({ from: MAIL_FROM, to: [m.to], subject: m.subject, html: m.html, text: m.text, replyTo: rt }))), 20000);
+        if (r && r.error) { failed += chunk.length; console.error("email batch failed:", r.error.name || "", r.error.message || ""); }
+        else sent += chunk.length;
+      } catch (e) { failed += chunk.length; console.error("email batch failed:", e && e.message); }
+    }
+    return { sent, failed };
+  }
+  if (!(GMAIL_USER && GMAIL_PASS)) return { sent: 0, failed: list.length };
   const nodemailer = (await import("nodemailer")).default;
   const tx = nodemailer.createTransport({ service: "gmail", pool: true, maxConnections: 2, maxMessages: 200, auth: { user: GMAIL_USER, pass: GMAIL_PASS }, connectionTimeout: 8000, socketTimeout: 15000 });
   const from = '"' + String(fromName || "DinkCup").replace(/["\r\n]/g, "") + '" <' + GMAIL_USER + '>';
-  await Promise.all(list.map(m => tx.sendMail({ from, to: m.to, subject: m.subject, html: m.html, text: m.text, ...(replyTo ? { replyTo } : {}) })
+  await Promise.all(list.map(m => tx.sendMail({ from, to: m.to, subject: m.subject, html: m.html, text: m.text, replyTo: cleanReply(replyTo) })
     .then(() => { sent++; }, e => { failed++; console.error("email failed:", e && e.message); })));
   tx.close();
   return { sent, failed };
