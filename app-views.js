@@ -711,10 +711,10 @@ function gLabel(m) {
 function shortStage(m) {
   if (m.stage === "pool") return /Club vs\. club/.test(m.stageLabel || "") ? "Club vs. club" : "Group " + L(m.pool);
   if (m.stage === "mix") return "Round " + m.round;
-  if (m.stage === "elimR") return m.stageLabel;
+  if (m.stage === "elimR" || m.stage === "lb" || m.stage === "cons") return m.stageLabel;
   if (m.stage === "sf") return "Semifinal";
   if (m.stage === "bronze") return "Third place";
-  return "Final";
+  return /deciding/.test(m.stageLabel || "") ? "Final \u00b7 deciding match" : "Final";
 }
 
 // ---- printable team / player list ------------------------------------------

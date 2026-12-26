@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "nodemailer": "^10.6.7",
-    "web-push": "^4.0.0"
+    "web-push": "^4.0.0",
+    "resend": "^6.51.2"
   }
 }

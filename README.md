@@ -341,30 +341,26 @@ Each club keeps one list of its players (`players` in the club's data).
 | `removeNote` | tournamentId, id | ✓ |
 
 
-## Email new comments to the tournament director
-When someone posts on **Say**, the tournament's director (from the director master list) gets an email.
+## Email
+DinkCup sends four kinds of email: waiver codes, codes for joining a club's player list, Say comments to the tournament's director (from the director list), and **Message players**.
 
-### Option A — Gmail (no domain needed)
-1. Use a Gmail account (a new one like hillsminneola.tournaments@gmail.com works well).
-2. Turn on 2-Step Verification: myaccount.google.com → Security.
-3. Create an app password: myaccount.google.com/apppasswords → name it "Tournament app" → copy the 16-character code.
-4. In Vercel → Project → Settings → Environment Variables add:
-   - `GMAIL_USER` = the Gmail address
-   - `GMAIL_APP_PASSWORD` = the 16-character app password
-   - `APP_URL` = your site address (optional, adds a link in the email)
-5. Redeploy. Emails arrive from that Gmail address, named after the tournament.
-
-### Option B — Resend (needs your own domain)
-Set `RESEND_API_KEY` and `MAIL_FROM` instead. Gmail is used if both are set.
-
-Without either, comments still post — no email is sent.
+- Sent through **Resend** (`resend` package) from the verified `dinkcup.com` domain.
+- Vercel environment variables:
+  - `RESEND_API_KEY` (required)
+  - `MAIL_FROM` (optional, default `DinkCup <tournaments@dinkcup.com>`)
+  - `MAIL_REPLY_TO` (optional, default `tournaments@dinkcup.com`, which lands in the iCloud inbox)
+  - `APP_URL` (optional, adds a link back to the app)
+- Replies go to `tournaments@dinkcup.com`, except for **Message players**, where they go to the tournament's contact email when one is set.
+- Message players sends one Resend batch request per 100 players. Each player still gets their own email.
+- Fallback: `GMAIL_USER` + `GMAIL_APP_PASSWORD` are only used while `RESEND_API_KEY` is missing. Once Resend is confirmed working, delete both from Vercel and revoke the Gmail app password.
+- Without any of these, everything still works and no email is sent.
 
 ## Waiver signing checks
 
 - **Signature = signer's name:** the typed signature must have the same first and last word as the
   player's registered name (the parent's name for a minor), with every word of the name in order;
   a middle name or initial is allowed. Checked on the page and on the server.
-- **Email code:** `waiverCode` (open) emails a 6-digit code to the signer (Gmail or Resend
+- **Email code:** `waiverCode` (open) emails a 6-digit code to the signer (Resend
   settings needed). It is stored hashed at `org:<slug>:wvcode:<tournament>:<player>` for 15
   minutes, 5 tries, and works once. `signWaiver` needs it (`code`) unless an organizer is signed
   in, which records `verified: "desk"` instead of `"email"`.
