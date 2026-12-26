@@ -455,3 +455,8 @@ Without either, comments still post — no email is sent.
 - **TV display**: `/<club>?tv=<tournament>`. A full-screen page with each court's game (live scores), the next game per court, and the latest results. It keeps the screen awake where the browser allows and refreshes every 10 seconds.
 - **Looking for a partner**: on a doubles division's Teams tab while registration is open. Posts (`tournament.partners`) hold name, note and an optional contact the poster chooses to show. The removal key is a hash and never public; the poster's phone keeps the key. Posts from people who have since registered in that division are dropped.
 - **DUPR results file** (⋯ menu, organizers): a CSV of all finished games with match type, event, bracket, date, players with their DUPR IDs (new optional field on Club players), winner and up to five game scores. Games where a side has only a team name, or a one-word name, are skipped. Cells that look like spreadsheet formulas are made safe.
+
+## Club vs. club (inter-club divisions)
+
+- A Pool play division in an inter-club tournament can be switched to **Club vs. club** (`event.crossClub`). The division is one group (`poolCount` 1), and teams only meet teams of other clubs. With two clubs, every round pairs each team of the smaller club with a rotating opponent from the other (`crossRounds` in app-core.js), so each team plays once per round; with three or more clubs, rounds are packed greedily. "Times to play each opponent" (1\u00d7 or 2\u00d7) repeats it with sides swapped. An optional knockout uses the single table.
+- Teams without a club play everyone. Elimination and individual round robin ignore the setting. Club scoring (Clubs tab) works as before; for a pure club match use 0 points for placings and 1 per win.

@@ -44,13 +44,41 @@ function rounds(n) {
 }
 
 function poolsOf(tour) {
-  var out = [], i;
-  for (i = 0; i < (tour.poolCount || 1); i++) out.push([]);
+  var out = [], i, n = tour.crossClub ? 1 : (tour.poolCount || 1);
+  for (i = 0; i < n; i++) out.push([]);
   (tour.teams || []).forEach(function (t, ti) {
     var p = Math.min(out.length - 1, Math.max(0, t.pool || 0));
-    out[p].push({ name: t.name, players: t.players || [], idx: ti, local: out[p].length });
+    out[p].push({ name: t.name, players: t.players || [], club: t.club || "", idx: ti, local: out[p].length });
   });
   return out;
+}
+
+// Club vs. club (inter-club divisions): one group, and a team only plays the
+// teams of the other club(s). Returned as rounds of [i, j] pairs (indexes into
+// teams), each team at most once per round. With two clubs every round pairs
+// the smaller club's teams with a rotating set of the other club's teams.
+function crossRounds(teams) {
+  var byClub = {}, order = [];
+  teams.forEach(function (t, i) { var k = t.club || ("\u0000" + i); if (!byClub[k]) { byClub[k] = []; order.push(k); } byClub[k].push(i); });
+  var clubs = order.map(function (k) { return byClub[k]; });
+  if (clubs.length < 2) return [];
+  if (clubs.length === 2) {
+    var a = clubs[0], b = clubs[1];
+    if (a.length > b.length) { var x = a; a = b; b = x; }
+    var out = [];
+    for (var r = 0; r < b.length; r++) out.push(a.map(function (ti, i) { return [ti, b[(i + r) % b.length]]; }));
+    return out;
+  }
+  var left = [];
+  for (var i = 0; i < teams.length; i++) for (var j = i + 1; j < teams.length; j++)
+    if (!teams[i].club || teams[i].club !== teams[j].club) left.push([i, j]);
+  var rs = [];
+  while (left.length) {
+    var used = {}, rd = [], rest = [];
+    left.forEach(function (p) { if (used[p[0]] || used[p[1]]) rest.push(p); else { used[p[0]] = used[p[1]] = 1; rd.push(p); } });
+    rs.push(rd); left = rest;
+  }
+  return rs;
 }
 
 // Even distribution used when creating/editing: snake order.
@@ -75,10 +103,11 @@ function legSuffix(leg) { return leg > 1 ? " \u00b7 " + (leg === 2 ? "2nd" : leg
 // ids gain "-R2", "-R3"… (the first time keeps its original ids).
 function poolMatches(tour) {
   var groups = poolsOf(tour), byRound = [], maxR = 0, reps = poolRepeat(tour);
-  groups.forEach(function (teams) { maxR = Math.max(maxR, rounds(teams.length).length); });
+  var rr = function (teams) { return tour.crossClub ? crossRounds(teams) : rounds(teams.length); };
+  groups.forEach(function (teams) { maxR = Math.max(maxR, rr(teams).length); });
   for (var leg = 1; leg <= reps; leg++) {
     groups.forEach(function (teams, pi) {
-      var rs = rounds(teams.length);
+      var rs = rr(teams);
       rs.forEach(function (pairs, ri) {
         var slot = (leg - 1) * maxR + ri;
         byRound[slot] = byRound[slot] || [];
@@ -99,7 +128,7 @@ function poolMatches(tour) {
   byRound.forEach(function (r) { (r || []).forEach(function (m) { flat.push(m); }); });
   flat.forEach(function (m, i) {
     m.no = i + 1;
-    m.stage_label = "Match " + m.no + " · Group " + POOL_LETTERS[m.pool] + legSuffix(m.leg);
+    m.stage_label = "Match " + m.no + (tour.crossClub ? " · Club vs. club" : " · Group " + POOL_LETTERS[m.pool]) + legSuffix(m.leg);
   });
   return flat;
 }
@@ -636,7 +665,7 @@ function build(tour) {
   var raw = poolMatches(tour);
   var pool = raw.map(function (m) { return decorate(tour, m); });
   var tables = [];
-  for (var i = 0; i < (tour.poolCount || 1); i++) tables.push(standings(tour, pool, i));
+  for (var i = 0; i < (tour.crossClub ? 1 : (tour.poolCount || 1)); i++) tables.push(standings(tour, pool, i));
   var ko = knockout(tour, pool, tables);
   applyGameNo(tour, pool.concat(ko ? ko.matches : []));
   var all = pool.concat(ko ? ko.matches.filter(function (m) { return m.ready || m.status !== "upcoming"; }) : []);
@@ -1033,7 +1062,7 @@ function master(tour) {
 }
 
 window.TModel = {
-  FORMATS: FORMATS, FORMAT_KEYS: FORMAT_KEYS, CATEGORIES: CATEGORIES, POOL_LETTERS: POOL_LETTERS,
+  crossRounds: crossRounds, FORMATS: FORMATS, FORMAT_KEYS: FORMAT_KEYS, CATEGORIES: CATEGORIES, POOL_LETTERS: POOL_LETTERS,
   DEFAULT_TYPES: DEFAULT_TYPES,
   isSingles: isSingles, fmt: fmt, fmtLabel: fmtLabel, assignPools: assignPools, poolsOf: poolsOf, poolRepeat: poolRepeat,
   build: build, gameIds: gameIds, standings: standings, mixPlan: mixPlan, mixGenerate: mixGenerate,

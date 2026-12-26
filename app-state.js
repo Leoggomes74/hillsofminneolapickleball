@@ -269,7 +269,7 @@ function blankEvent(typeId) {
   return {
     id: null, eventTypeId: typeId || (types()[0] || {}).id || "mixed-doubles",
     date: "", endDate: "", time: "08:00",
-    teamCount: 0, poolCount: 2, knockout: true, format: "pools", advancePerBracket: 1, thirdPlace: true, poolRepeat: 1,
+    teamCount: 0, poolCount: 2, knockout: true, format: "pools", advancePerBracket: 1, thirdPlace: true, poolRepeat: 1, crossClub: false,
     mixRounds: 6, mixGames: 5, mixSit: 1,
     regOpen: true, maxTeams: 0,
     poolFormat: "to11win1", koFormat: "to11win2", finalFormat: "bo3to11",
@@ -396,7 +396,7 @@ function openEdit(id) {
         return {
           id: e.id, eventTypeId: e.eventTypeId, date: e.date || t.date || "", endDate: e.endDate || t.endDate || e.date || t.date || "", time: e.time || "",
           teamCount: (e.teams || []).length, poolCount: e.poolCount || 1, knockout: e.knockout !== false, format: e.format === "elim" || e.format === "mixer" ? e.format : "pools",
-          advancePerBracket: e.advancePerBracket || 1, poolRepeat: TModel.poolRepeat(e),
+          advancePerBracket: e.advancePerBracket || 1, poolRepeat: TModel.poolRepeat(e), crossClub: !!e.crossClub,
           mixRounds: e.mixRounds || 6, mixGames: e.mixGames || 5, mixSit: (e.mixRounds || 6) - (e.mixGames || 5),
           thirdPlace: e.thirdPlace != null ? !!e.thirdPlace : e.format !== "elim",
           regOpen: e.regOpen !== false, maxTeams: e.maxTeams || 0,
@@ -507,6 +507,7 @@ function submitForm() {
         mixRounds: parseInt(e.mixRounds, 10) || 6, mixGames: parseInt(e.mixGames, 10) || 5,
         advancePerBracket: parseInt(e.advancePerBracket, 10) || 1, thirdPlace: !!e.thirdPlace,
         poolRepeat: e.format === "elim" || e.format === "mixer" ? 1 : TModel.poolRepeat(e),
+        crossClub: e.format !== "elim" && e.format !== "mixer" && !!e.crossClub && icOn(),
         regOpen: !!e.regOpen, maxTeams: parseInt(e.maxTeams, 10) || 0,
         poolFormat: e.poolFormat, koFormat: e.koFormat, finalFormat: e.finalFormat,
         courts: (e.courts || []).filter(function (c) { return c < (parseInt(f.courtCount, 10) || 0); }),
@@ -999,6 +1000,7 @@ document.addEventListener("input", function (e) {
     var b = el.getAttribute("data-ef").split(":"), evf = S.form.events[+b[0]], key = b[1];
     if (key === "knockout" || key === "thirdPlace") { evf[key] = el.checked; return render(); }
     if (key === "regOpen") { evf.regOpen = el.checked; return render(); }
+    if (key === "crossClub") { evf.crossClub = el.checked; if (el.checked) { evf.poolCount = 1; evf.teams.forEach(function (x) { x.pool = 0; }); } return render(); }
     if (key === "teamCount" || key === "poolCount") { evf[key] = el.value; syncTeamRows(evf); if (key === "poolCount") rebalance(evf); return render(); }
     if (/^mix/.test(key)) { evf[key] = el.value; return; }
     if ((key === "date" || key === "endDate") && fdComplete(el.value)) return fdDivision(+b[0], key, el.value);
