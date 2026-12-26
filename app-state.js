@@ -1077,6 +1077,9 @@ function startApp() {
       if (pk) psCheckKey(S.pcard, decodeURIComponent(pk[1]));
       return;
     }
+    // TV display: ?tv=<tournament>
+    var tv = /[?&]tv=([^&]+)/.exec(location.search);
+    if (tv) { S.tourId = decodeURIComponent(tv[1]); S.screen = "tv"; S.evId = null; return; }
     // Links from game alerts and messages: ?t=<tournament>[&tab=me]
     var tq = /[?&]t=([^&]+)/.exec(location.search);
     if (tq) {

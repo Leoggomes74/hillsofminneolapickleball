@@ -136,6 +136,9 @@ function menu(t) {
   items.push(['edit', 'Edit setup & events']);
   items.push(['divlist', 'Teams & players by division']);
   if (waiverOn(t)) items.push(['wvrecords', 'Waiver records']);
+  items.push(['checkin', 'Check-in']);
+  items.push(['tvmode', 'TV display']);
+  items.push(['dupr', 'DUPR results file']);
   items.push(['invite', 'Invitation image']);
   items.push(['duplicate', 'Duplicate']);
   if (S.db.defaultId !== t.id) items.push(['default', 'Open by default']);
@@ -612,6 +615,7 @@ function tabNow(t, e, v) {
     h += '</div>';
   }
   h += psrDesk(t);
+  h += ckBar(t);
   h += alOrgBox(t);
   if (t.locked) h += '<div class="snap">Scoring locked — results are final</div>';
   var filtered = fd !== "all" || fc !== "all";
@@ -677,6 +681,10 @@ function viewHelp() {
   h += sec("Finding your tournament", '<p>The home screen lists every open tournament. Tap one to open it. Past tournaments are under <b>Archived</b>, newest first.</p>' +
     '<p>Each tournament can have its own <b>theme</b>, so its pages may look different (holiday colors, snow in the header…). The home screen always uses the standard look.</p>' +
     '<p>If a tournament has more than one division (e.g. Men’s Doubles and Mixed), the chips at the top switch between them. Most tabs can also show <b>All divisions</b> at once.</p>');
+  h += sec("Tournament day: check-in, TV display, partners, DUPR", '<p><b>Check-in:</b> in the tournament\u2019s \u22ef menu (or the Now tab), tap <b>Check-in</b> and tick each player as they arrive. Search a name, or show only who\u2019s <b>not here yet</b>. Turn on <b>Players check in from their phone</b> and the Me tab gets an \u201cI\u2019m here\u201d button. Scorers can tick people in too.</p>' +
+    '<p><b>TV display:</b> \u22ef menu \u2192 <b>TV display</b> opens a big-screen page for a clubhouse TV or laptop: each court\u2019s game, the next one, live scores and the latest results. It refreshes by itself; tap \u2715 to leave.</p>' +
+    '<p><b>Looking for a partner:</b> on the Teams tab of a doubles division, players without a partner can post their name, a note and (if they want) a phone or email. Posts go away by themselves once that person registers; the poster or an organizer can remove one.</p>' +
+    '<p><b>DUPR results file:</b> \u22ef menu \u2192 <b>DUPR results file</b> downloads every finished game as a CSV, with each player\u2019s DUPR ID from Club players (add it in the player\u2019s details). Upload it in your DUPR club under Matches \u2192 Add Matches \u2192 Import Matches via CSV; if DUPR\u2019s template has different columns, copy these across.</p>');
   h += sec("Players enter their own scores", '<p>This is optional, per tournament. Turn on <b>Player scoring</b> in the tournament setup, under Results passcode. Players then see <b>Enter score</b> under each of their games on the <b>Me</b> tab, send the score, and see \u201cwaiting for approval\u201d.</p>' +
     '<p>Each score waits on the <b>Now</b> tab under <b>Scores to approve</b>. The organizer or a scorer taps <b>Approve</b> (the score becomes official, and standings and game alerts move on) or <b>Reject</b>. To change a score, tap the game and enter the right one: scores entered with the organizer or results passcode count right away and replace the player\u2019s. With Player scoring off (the default), scores are entered at the desk only, as before.</p>');
   h += sec("Game alerts and messages", '<p><b>Players:</b> on the <b>Me</b> tab, pick your name and tap <b>Alert me when I\u2019m up</b>. Your phone then gets a notification when you\u2019re <b>on deck</b> (next on a court) and when it\u2019s <b>your turn</b>. <b>Send me a test</b> checks that alerts show on your phone. On iPhone, first tap <b>Share</b> and <b>Add to Home Screen</b>, then open DinkCup from the new icon: iPhones only show alerts from Home Screen apps.</p>' +
@@ -1361,6 +1369,7 @@ function tabTeamsOne(t, e, v, ro) {
       '<div class="fnote">Nothing to pay yet. If a spot opens up the organizer moves the next name in, in order, and you go straight into a pool.</div></div>';
   }
 
+  if (!ro) h += pfBox(t, e);
   if (!n) {
     h += '<div class="empty' + (ro ? ' small' : '') + '">Nobody has entered yet.</div>' + (ro ? '' : '<div class="pad"></div>');
     return h;
@@ -1769,11 +1778,14 @@ function render() {
   else if (S.screen === "pfind") h = viewPlayerFind();
   else if (S.screen === "clubwaiver") h = viewClubWaiver();
   else if (S.screen === "msg") h = viewMsg();
+  else if (S.screen === "checkin") h = viewCheckin();
+  else if (S.screen === "tv") h = viewTV();
   else if (S.screen === "new" || S.screen === "edit") h = S.form ? viewForm() : viewHome();
   else h = viewEvent();
   h += sheet() + teamSheet() + courtSheet() + qualSheet() + gate() + confirmBox();
   if (S.toast) h += '<div class="toast"><span>' + esc(S.toast) + '</span></div>';
   applyTheme(currentTheme());
+  document.documentElement.classList.toggle("tvon", S.screen === "tv");
   document.getElementById("app").innerHTML = h;
   plSuggest(document.getElementById("app"));
   dcTitle();

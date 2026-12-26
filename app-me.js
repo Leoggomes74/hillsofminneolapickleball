@@ -217,6 +217,7 @@ function tabMe(t) {
 
   if (mePid && psCanView(mePid)) h += '<button class="fbtn ghost wide mecard" data-pcact="open" data-from="me" data-id="' + esc(mePid) + '">\ud83d\udcca My score card \u2014 all my tournaments here</button>';
 
+  h += ckMe(t, p);
   // next up
   if (nxt) {
     var m = nxt.m, r = nxt.r;

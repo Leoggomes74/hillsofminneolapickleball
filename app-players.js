@@ -166,7 +166,7 @@ function viewPlayerList() {
 function plReviewNote(p) {
   var r = p.review || {}, when = r.at ? ' on ' + esc(plDay(r.at)) : '';
   if (r.join && r.pending && Object.keys(r.pending).length) {
-    var lab = { email: 'Email', phone: 'Phone', ecName: 'Emergency contact', ecPhone: 'Emergency phone', rating: 'Skill rating' };
+    var lab = { email: 'Email', phone: 'Phone', ecName: 'Emergency contact', ecPhone: 'Emergency phone', rating: 'Skill rating', duprId: 'DUPR ID' };
     return '<div class="plclean"><b>Sent new details with the join link' + when + '.</b> Someone using this name joined with a confirmed email. Check they\u2019re right before using them:' +
       '<dl class="pljoin">' + Object.keys(lab).filter(function (k) { return r.pending[k]; }).map(function (k) { return '<dt>' + lab[k] + '</dt><dd>' + esc(r.pending[k]) + '</dd>'; }).join('') + '</dl>' +
       '<button class="tbtn go" data-pact="usejoin">Use these details</button> <button class="tbtn" data-pact="rvok" data-id="' + esc(p.id) + '">Dismiss</button></div>';
@@ -221,6 +221,8 @@ function viewPlayerEdit() {
     '<div><label for="pfecPhone">Emergency phone</label><input type="tel" id="pfecPhone" data-pf="ecPhone" value="' + esc(PL.draft.ecPhone || "") + '" maxlength="30" autocomplete="off"></div></div>' +
     '<div class="fsec"><label for="pfrating">Skill rating</label><input type="text" id="pfrating" data-pf="rating" inputmode="decimal" value="' + esc(PL.draft.rating || "") + '" maxlength="5" placeholder="e.g. 3.5" style="max-width:140px">' +
     '<div class="fnote">From 1.0 to 8.0. Optional.</div></div>' +
+    '<div class="fsec"><label for="pfdupr">DUPR ID</label><input type="text" id="pfdupr" data-pf="duprId" value="' + esc(PL.draft.duprId || "") + '" maxlength="12" placeholder="e.g. 4KXQ7N" autocapitalize="characters" autocomplete="off" style="max-width:180px">' +
+    '<div class="fnote">Optional. Goes into the DUPR results file, so results reach this player\u2019s DUPR rating.</div></div>' +
     (isNew ? '' : '<div class="fnote">Renaming changes the name everywhere: teams, waitlists, waivers and past results. Nothing here is filled in automatically; the details people typed on their waivers are listed below.</div>') +
     '<div class="facts"><button class="fbtn ghost" type="button" data-pact="list">Cancel</button><button class="fbtn" type="button" data-pact="save">' + (isNew ? 'Add player' : 'Save') + '</button></div></div>';
   if (isNew) return h + '<div class="pad"></div>';
@@ -266,7 +268,7 @@ function viewPlayerEdit() {
 function plOpen(id) {
   PL.edit = id; PL.into = "";
   var p = id && id !== "new" ? plById(id) : null;
-  PL.draft = p ? { name: p.name, email: p.email || "", phone: p.phone || "", ecName: p.ecName || "", ecPhone: p.ecPhone || "", rating: p.rating || "" } : { name: "", email: "", phone: "", ecName: "", ecPhone: "", rating: "" };
+  PL.draft = p ? { name: p.name, email: p.email || "", phone: p.phone || "", ecName: p.ecName || "", ecPhone: p.ecPhone || "", rating: p.rating || "", duprId: p.duprId || "" } : { name: "", email: "", phone: "", ecName: "", ecPhone: "", rating: "", duprId: "" };
   window.scrollTo(0, 0); render();
 }
 function plSaveCheck(d) {
@@ -289,7 +291,7 @@ document.addEventListener("click", function (e) {
   if (a === "save") {
     var d = PL.draft, bad = plSaveCheck(d); if (bad) { toast(bad, 2600); return; }
     var body = { action: PL.edit === "new" ? "playerAdd" : "playerUpdate", id: PL.edit === "new" ? "" : PL.edit };
-    ["name", "email", "phone", "ecName", "ecPhone", "rating"].forEach(function (k) { body[k] = String(d[k] || "").trim(); });
+    ["name", "email", "phone", "ecName", "ecPhone", "rating", "duprId"].forEach(function (k) { body[k] = String(d[k] || "").trim(); });
     return needPin(function () { post(body, PL.edit === "new" ? "Player added" : "Saved").then(function (r) { if (r) { PL.edit = null; render(); } }); });
   }
   if (a === "keep" || a === "merge") {
