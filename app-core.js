@@ -363,14 +363,160 @@ function elimBracketBuild(tour, idx, totalBrackets, advance) {
   }
   var stopRound = totalRounds - Math.log2(advPow);
   var trueFinal = advPow === 1;
+  // Byes (bracket size above the number of entries) pass automatically.
   var stage = elimCore(tour, allTeams, "B" + idx + "-", stopRound, trueFinal,
-    function (cnt) { return (trueFinal ? elimRoundLabel(cnt) : "Round of " + (cnt * 2)) + suffix; }, 0, false);
+    function (cnt) { return (trueFinal ? elimRoundLabel(cnt) : "Round of " + (cnt * 2)) + suffix; }, 0, true);
   var champion = trueFinal && stage.winners[0] ? stage.winners[0].name : null;
   return { idx: idx, teams: allTeams, matches: stage.matches, qualifiers: stage.winners, champion: champion, rounds: stage.rounds };
+}
+// ---- double elimination, and single elimination with consolation ----------
+// One bracket (poolCount 1). Entries are seeded in list order; byes go to the
+// top seeds and pass automatically. An entry is null (nobody), {name} (known)
+// or {src, k:"W"|"L"} (winner/loser of a game not played yet).
+//   double: winners bracket + losers bracket; the losers-bracket champion
+//           meets the winners-bracket champion in the final. With deReset on
+//           (default), if the losers-bracket team wins it a deciding match
+//           follows. 3rd place = loser of the losers-bracket final.
+//   cons:   ordinary single elimination; everyone who loses their first game
+//           plays on in a consolation bracket for a consolation champion.
+function elimTwoWay(tour) {
+  var mode = tour.elimType === "double" ? "double" : "cons";
+  var teams = (tour.teams || []).filter(function (t) { return t && t.name; }).map(function (t) { return { name: t.name }; });
+  var n = teams.length, all = [], sec = { main: [], back: [], final: [], cons: [] };
+  var empty = { brackets: [{ idx: 0, teams: teams, matches: [], qualifiers: [], champion: null, rounds: 0 }], combined: null, all: [],
+    dbl: { mode: mode, main: [], back: [], final: [], cons: [], champion: null, consChampion: null, places: [] } };
+  if (n < 2) return empty;
+  var lc = function (s) { return s.charAt(0).toLowerCase() + s.slice(1); };
+  var mk = function (id, A, B, meta) {
+    if (!A && !B) return { w: null, l: null };
+    if (A && !B) return { w: A, l: null, bye: true };
+    if (B && !A) return { w: B, l: null, bye: true };
+    var an = A.name || null, bn = B.name || null;
+    var dec = decorate(tour, {
+      id: id, stage: meta.stage, roundRank: meta.rank, stage_label: meta.label, fmtKey: meta.fmt,
+      teamA: an || "To be decided", teamB: bn || "To be decided", ready: !!(an && bn),
+      srcA: !an && A.k === "W" ? A.src : null, srcB: !bn && B.k === "W" ? B.src : null,
+      lsrcA: !an && A.k === "L" ? A.src : null, lsrcB: !bn && B.k === "L" ? B.src : null
+    });
+    dec.sec = meta.sec; dec.col = meta.col; dec.colTitle = meta.title || meta.label;
+    all.push(dec); sec[meta.sec].push(dec);
+    return { w: dec.winner ? { name: dec.winner } : { src: id, k: "W" }, l: dec.loser ? { name: dec.loser } : { src: id, k: "L" }, m: dec };
+  };
+  var S = nextPow2(n), R = Math.log2(S), order = seedOrder(S);
+  var dbl = mode === "double" && n >= 3;
+  // winners bracket (the main draw)
+  var wres = [], cur = [];
+  for (var k = 0; k < S / 2; k++) cur.push([teams[order[2 * k] - 1] || null, teams[order[2 * k + 1] - 1] || null]);
+  for (var r = 1; r <= R; r++) {
+    var cnt = S / Math.pow(2, r), res = [], last = r === R;
+    var title = dbl ? "Winners " + lc(elimRoundLabel(cnt)) : elimRoundLabel(cnt);
+    for (var i = 0; i < cnt; i++) {
+      res.push(mk("W" + r + "-M" + i, cur[i][0], cur[i][1], {
+        stage: last && !dbl ? "final" : "elimR", rank: dbl ? 2 * r - 1 : r, label: title, title: title,
+        fmt: last && !dbl ? tour.finalFormat : tour.koFormat, sec: "main", col: r - 1
+      }));
+    }
+    wres.push(res);
+    cur = [];
+    for (var j = 0; j + 1 < res.length; j += 2) cur.push([res[j].w, res[j + 1].w]);
+  }
+  var wChamp = wres[R - 1][0].w;
+  var out = { champion: null, consChampion: null, places: [] };
+  var nameOf = function (e) { return e && e.name ? e.name : null; };
+  if (!dbl) {
+    // optional third place between the two semifinal losers
+    if (R >= 2 && hasThird(tour)) {
+      var sf = wres[R - 2];
+      if (sf[0].m && sf[1].m) mk("BR", sf[0].l, sf[1].l, { stage: "bronze", rank: R - 0.5, label: "Third place", fmt: tour.koFormat, sec: "main", col: R });
+    }
+    var fin = wres[R - 1][0];
+    out.champion = nameOf(fin.m ? (fin.m.winner ? { name: fin.m.winner } : null) : wChamp);
+    if (fin.m && fin.m.status === "done") {
+      out.places.push({ name: fin.m.winner, place: 1 }, { name: fin.m.loser, place: 2 });
+      var br = sec.main.filter(function (m) { return m.stage === "bronze"; })[0];
+      if (br && br.status === "done") out.places.push({ name: br.winner, place: 3 }, { name: br.loser, place: 4 });
+      else if (!br && R >= 2) wres[R - 2].forEach(function (x) { if (x.m && x.m.loser) out.places.push({ name: x.m.loser, place: 3 }); });
+    }
+    // consolation: everyone's first loss (a team with a round-1 bye: its round-2 loss)
+    var ce = [];
+    wres[0].forEach(function (x, k) {
+      if (!x.bye) { ce.push(x.l); return; }
+      var r2 = R >= 2 ? wres[1][Math.floor(k / 2)] : null, t = x.w && x.w.name;
+      if (!r2 || !r2.m) { ce.push(null); return; }
+      if (r2.m.loser) ce.push(r2.m.loser === t ? { name: t } : null);
+      else ce.push({ src: r2.m.id, k: "L" });
+    });
+    if (ce.filter(Boolean).length >= 2) {
+      var cr = 1, cc = ce, cres;
+      while (cc.length > 1) {
+        var ccnt = cc.length / 2, ctitle = "Consolation " + lc(elimRoundLabel(ccnt)), nx = [];
+        cres = [];
+        for (var q = 0; q < ccnt; q++) cres.push(mk("C" + cr + "-M" + q, cc[2 * q], cc[2 * q + 1], { stage: "cons", rank: cr + 1.5, label: ctitle, fmt: tour.koFormat, sec: "cons", col: cr - 1 }));
+        cres.forEach(function (x) { nx.push(x.w); });
+        cc = nx; cr++;
+      }
+      var ccols = [];
+      sec.cons.forEach(function (m) { if (ccols.indexOf(m.col) < 0) ccols.push(m.col); });
+      ccols.sort(function (a, b) { return a - b; });
+      sec.cons.forEach(function (m) {
+        var ci = ccols.indexOf(m.col), left = ccols.length - ci;
+        m.col = ci; m.stageLabel = m.colTitle = left === 1 ? "Consolation final" : left === 2 ? "Consolation semifinal" : "Consolation round " + (ci + 1);
+      });
+      var cw = cc[0];
+      out.consChampion = cw && cw.name && (!cres || !cres[0].m || cres[0].m.status === "done") ? cw.name : null;
+    }
+  } else {
+    // losers bracket
+    var lnum = 0, lres, lsurv = wres[0].map(function (x) { return x.l; });
+    var lround = function (pairs, rank, isLast) {
+      lnum++;
+      var title = isLast ? "Losers final" : "Losers round " + lnum, outR = [];
+      pairs.forEach(function (p, i) { outR.push(mk("L" + lnum + "-M" + i, p[0], p[1], { stage: "lb", rank: rank, label: title, fmt: tour.koFormat, sec: "back", col: lnum - 1 })); });
+      return outR;
+    };
+    var pairsUp = function (list) { var ps = []; for (var i = 0; i + 1 < list.length; i += 2) ps.push([list[i], list[i + 1]]); return ps; };
+    lres = lround(pairsUp(lsurv), 2, R === 1);
+    lsurv = lres.map(function (x) { return x.w; });
+    for (var rr = 2; rr <= R; rr++) {
+      var drop = wres[rr - 1].map(function (x) { return x.l; });
+      if (rr % 2 === 0) drop = drop.slice().reverse();   // meet different opponents
+      var mp = lsurv.map(function (e, i) { return [e, drop[i] || null]; });
+      lres = lround(mp, 2 * rr - 0.5, rr === R);
+      lsurv = lres.map(function (x) { return x.w; });
+      if (rr < R) { lres = lround(pairsUp(lsurv), 2 * rr - 0.25, false); lsurv = lres.map(function (x) { return x.w; }); }
+    }
+    // Number only the losers rounds that have games (rounds of byes vanish).
+    var lcols = [];
+    sec.back.forEach(function (m) { if (lcols.indexOf(m.col) < 0) lcols.push(m.col); });
+    lcols.sort(function (a, b) { return a - b; });
+    sec.back.forEach(function (m) {
+      var ci = lcols.indexOf(m.col);
+      m.col = ci; m.stageLabel = m.colTitle = ci === lcols.length - 1 ? "Losers final" : "Losers round " + (ci + 1);
+    });
+    var lChamp = lsurv[0], lFinal = lres[0];
+    var gf = mk("GF", wChamp, lChamp, { stage: "final", rank: 2 * R + 1, label: "Final", fmt: tour.finalFormat, sec: "final", col: 0 });
+    var decided = null;
+    if (gf.m && gf.m.status === "done") {
+      if (tour.deReset !== false && gf.m.winner === gf.m.teamB) {
+        var gf2 = mk("GF2", { name: gf.m.teamA }, { name: gf.m.teamB }, { stage: "final", rank: 2 * R + 2, label: "Final \u00b7 deciding match", fmt: tour.finalFormat, sec: "final", col: 1 });
+        if (gf2.m && gf2.m.status === "done") decided = gf2.m;
+      } else decided = gf.m;
+    }
+    if (decided) {
+      out.champion = decided.winner;
+      out.places.push({ name: decided.winner, place: 1 }, { name: decided.loser, place: 2 });
+      if (lFinal && lFinal.m && lFinal.m.loser) out.places.push({ name: lFinal.m.loser, place: 3 });
+    }
+  }
+  return {
+    brackets: [{ idx: 0, teams: teams, matches: all, qualifiers: [], champion: out.champion, rounds: R }], combined: null, all: all,
+    dbl: { mode: dbl ? "double" : "cons", main: sec.main, back: sec.back, final: sec.final, cons: sec.cons, champion: out.champion, consChampion: out.consChampion, places: out.places }
+  };
 }
 // All brackets, plus (when more than one team advances per bracket) a
 // combined cross-bracket knockout seeded from each bracket's qualifiers.
 function elimAll(tour) {
+  if (tour.elimType === "double" || tour.elimType === "cons") return elimNumber(tour, elimTwoWay(tour));
   var bracketCount = Math.max(1, Math.min(8, parseInt(tour.poolCount, 10) || 1));
   var advance = Math.max(1, Math.min(16, parseInt(tour.advancePerBracket, 10) || 1));
   var brackets = [];
@@ -414,7 +560,12 @@ function elimAll(tour) {
     combined = { matches: core.matches, champion: core.winners[0] ? core.winners[0].name : null, firstRoundRank: maxRounds + 1, bracketCount: bracketCount };
     all = all.concat(combined.matches);
   }
-  var no = 0, noOf = {};
+  return elimNumber(tour, { brackets: brackets, combined: combined, all: all });
+}
+// Game numbers, and "Winner/Loser of Game #n" for slots still open.
+function elimNumber(tour, res) {
+  var all = res.all, no = 0, noOf = {};
+  if (res.dbl) all.sort(function (a, b) { return (a.roundRank || 0) - (b.roundRank || 0); });   // play in stage order
   all.forEach(function (m) { m.no = ++no; });
   applyGameNo(tour, all);
   all.forEach(function (m) { noOf[m.id] = m.no; });
@@ -424,7 +575,7 @@ function elimAll(tour) {
     if (m.lsrcA && noOf[m.lsrcA]) m.teamA = "Loser of Game #" + noOf[m.lsrcA];
     if (m.lsrcB && noOf[m.lsrcB]) m.teamB = "Loser of Game #" + noOf[m.lsrcB];
   });
-  return { brackets: brackets, combined: combined, all: all };
+  return res;
 }
 
 // ---- knockout --------------------------------------------------------------
@@ -654,7 +805,7 @@ function build(tour) {
   if (tour.format === "elim") {
     var ex = elimAll(tour), all = ex.all;
     return {
-      tour: tour, pool: [], tables: [], ko: null, elim: ex.brackets, combined: ex.combined, all: all,
+      tour: tour, pool: [], tables: [], ko: null, elim: ex.brackets, combined: ex.combined, dbl: ex.dbl || null, all: all,
       scheduled: all.length,
       live: all.filter(function (m) { return m.status === "live"; }),
       done: all.filter(function (m) { return m.status === "done"; }),

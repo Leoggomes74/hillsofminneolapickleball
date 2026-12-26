@@ -130,7 +130,15 @@ function meDivision(t, p, en, list) {
     (v.elim || []).forEach(function (b) { if (!champ && b.champion && (v.elim.length === 1)) champ = b.champion; });
     var lost = mine.filter(function (g) { return g.done && !g.won; })[0];
     var open = mine.filter(function (g) { return !g.done; })[0];
-    if (champ === team.name) { status = "\u2605 Champion"; tone = "gold"; }
+    if (v.dbl) {
+      var place = (v.dbl.places.filter(function (x) { return x.name === team.name; })[0] || {}).place;
+      if (v.dbl.champion === team.name) { status = "\u2605 Champion"; tone = "gold"; }
+      else if (open) { status = 'Still in \u00b7 next: ' + open.m.stageLabel + (l ? ' (' + (v.dbl.mode === "double" ? 'one loss' : 'consolation') + ')' : ''); tone = "up"; }
+      else if (place) { status = ['', '', 'Second place', 'Third place'][place] + ' \u00b7 ' + w + '\u2013' + l; tone = "out"; }
+      else if (v.dbl.consChampion === team.name) { status = "Consolation champion \u00b7 " + w + '\u2013' + l; tone = "gold"; }
+      else if (mine.some(function (g) { return g.done; })) { status = 'Finished \u00b7 ' + w + '\u2013' + l; tone = "out"; }
+      else status = "Waiting for the draw";
+    } else if (champ === team.name) { status = "\u2605 Champion"; tone = "gold"; }
     else if (lost) { status = 'Out in ' + lost.m.stageLabel + ' \u00b7 ' + w + '\u2013' + l; tone = "out"; }
     else if (open) { status = 'Still in \u00b7 next: ' + open.m.stageLabel; tone = "up"; }
     else status = "Waiting for the draw";

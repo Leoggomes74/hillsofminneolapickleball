@@ -365,6 +365,7 @@ function viewForm() {
       var isMix = e.format === "mixer", isElim = e.format === "elim", isPools = !isMix && !isElim, isCC = isPools && !!e.crossClub && icOn();
       if (isMix) h += '<div class="fsec"><label>Players now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
       else if (isCC) h += '<div class="fsec"><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="64" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
+      else if (isElim && e.elimType && e.elimType !== "single") h += '<div class="fsec"><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>';
       else h += '<div class="fsec two"><div><label>' + (single ? 'Players' : 'Teams') + ' now</label><input type="number" min="0" max="32" data-ef="' + i + ':teamCount" value="' + e.teamCount + '"></div>' +
         '<div><label>' + (isElim ? 'Brackets' : 'Pools') + '</label><input type="number" min="1" max="8" data-ef="' + i + ':poolCount" value="' + e.poolCount + '"></div></div>';
       h += '<div class="fsec check"><label><input type="checkbox" data-ef="' + i + ':regOpen"' + (e.regOpen ? ' checked' : '') + '> Let people register themselves</label>' +
@@ -377,10 +378,10 @@ function viewForm() {
       h += '<div class="fsec"><label>Format</label><div class="pools">' +
         '<button type="button" class="pbtn wide' + (isPools && !isCC ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':pools">Pool play</button>' +
         (icOn() ? '<button type="button" class="pbtn wide' + (isCC ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':clubs">Club vs. club</button>' : '') +
-        '<button type="button" class="pbtn wide' + (isElim ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':elim">Single elimination</button>' +
+        '<button type="button" class="pbtn wide' + (isElim ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':elim">Elimination</button>' +
         '<button type="button" class="pbtn wide' + (isMix ? ' on' : '') + '" data-act="setformat" data-val="' + i + ':mixer">Individual round robin</button></div>' +
         '<div class="fnote">' + (isElim
-          ? 'Straight knockout from the first round — one loss and you\u2019re out. No round robin.'
+          ? 'Knockout brackets from the first round, no round robin. Choose the bracket type below.'
           : isMix ? 'Players register on their own. The app draws random partners and opponents every round, and players are ranked individually.'
           : isCC ? 'Every ' + (single ? 'player' : 'pair') + ' plays every ' + (single ? 'player' : 'pair') + ' from the other club(s), never their own club. One group, no pools to arrange.'
           : 'Round robin pools, with an optional knockout stage to decide the placings.') + '</div></div>';
@@ -390,7 +391,19 @@ function viewForm() {
           '<div><label>Rounds sitting out</label><input type="number" min="0" max="29" data-ef="' + i + ':mixSit" value="' + esc(String(e.mixSit)) + '"></div></div>';
         h += '<div class="fnote">' + mixBlurb(e.teamCount, e.mixRounds, e.mixGames, f.courtCount) + '</div>';
         h += '<div class="fsec last"><label>Game format</label>' + selectEl("data-ef", i + ":poolFormat", e.poolFormat, fmtOpts) + '</div>';
+      } else if (isElim && e.elimType && e.elimType !== "single") {
+        h += elimTypeBox(e, i);
+        var nT = parseInt(e.teamCount, 10) || 0, dbl = e.elimType === "double";
+        h += '<div class="fnote">' + (nT ? nT + ' ' + (single ? 'players' : 'teams') + ' in one bracket \u2014 ' + (dbl
+            ? (nT >= 3 ? (2 * nT - 2) + ' matches, plus a deciding match if the losers-bracket ' + (single ? 'player' : 'team') + ' wins the final' + (e.deReset === false ? ' (off)' : '') : 'double elimination needs at least 3 entries')
+            : (nT - 1) + ' main-draw matches, plus the consolation bracket') + '.' : 'The draw builds itself as people register.') + ' Byes go to the top seeds automatically.</div>';
+        if (dbl) h += '<div class="fsec check"><label><input type="checkbox" data-ef="' + i + ':deReset"' + (e.deReset !== false ? ' checked' : '') + '> Deciding match if the losers-bracket ' + (single ? 'player' : 'team') + ' wins the final</label>' +
+          '<div class="fnote">' + (e.deReset !== false ? 'True double elimination: nobody is out until they lose twice, so the winners-bracket champion gets a second chance in a deciding match.' : 'Off: one final decides it, even if the winners-bracket champion loses it.') + '</div></div>';
+        else h += thirdCheck(e, i);
+        h += '<div class="fsec"><label>Match format</label>' + selectEl("data-ef", i + ":koFormat", e.koFormat, fmtOpts) + '</div>';
+        h += '<div class="fsec last"><label>Final format</label>' + selectEl("data-ef", i + ":finalFormat", e.finalFormat, fmtOpts) + '</div>';
       } else if (isElim) {
+        h += elimTypeBox(e, i);
         h += '<div class="fnote">' + (e.teamCount ? e.teamCount + ' ' + (single ? 'players' : 'teams') : 'No entries yet') + ' across ' + e.poolCount + ' bracket' + (e.poolCount > 1 ? 's' : '') +
           (e.teamCount ? ' — ' + elimMatchCount(e) + ' matches to a champion.' : ' — the draw builds itself as people register.') + '</div>';
         if (e.poolCount > 1) {
@@ -494,6 +507,15 @@ function mixBlurb(n, R, G, C) {
   if (p.error) return s + ' <b style="color:var(--red,#b00)">' + esc(p.error) + '</b>';
   return s + ' With ' + n + ' players that is ' + p.total + ' games, up to ' + Math.max.apply(null, p.perRound) + ' per round' + (C ? ' on ' + C + ' court' + (C === 1 ? '' : 's') : '') + '.' +
     (p.short ? ' ' + p.short + ' player' + (p.short === 1 ? ' gets' : 's get') + ' one game fewer, because the slots don\u2019t divide evenly into foursomes.' : '');
+}
+// Elimination bracket type: single, with consolation, or double.
+function elimTypeBox(e, i) {
+  var ty = e.elimType === "double" || e.elimType === "cons" ? e.elimType : "single";
+  var b = function (k, lbl) { return '<button type="button" class="pbtn wide' + (ty === k ? ' on' : '') + '" data-act="setelimtype" data-val="' + i + ':' + k + '">' + lbl + '</button>'; };
+  return '<div class="fsec"><label>Bracket type</label><div class="pools">' + b("single", "Single elimination") + b("cons", "With consolation") + b("double", "Double elimination") + '</div>' +
+    '<div class="fnote">' + (ty === "double" ? 'Nobody is out until they lose twice. A first loss drops you to the losers bracket; its champion meets the winners-bracket champion in the final.'
+      : ty === "cons" ? 'One loss and you\u2019re out of the main draw \u2014 but everyone who loses their first match plays on in a consolation bracket, so every entry gets at least two matches.'
+      : 'One loss and you\u2019re out.') + '</div></div>';
 }
 // Club vs. club switch for inter-club divisions, with how many games it makes.
 function ccBox(e, i, single) {
@@ -711,6 +733,11 @@ function viewHelp() {
   h += sec("Finding your tournament", '<p>The home screen lists every open tournament. Tap one to open it. Past tournaments are under <b>Archived</b>, newest first.</p>' +
     '<p>Each tournament can have its own <b>theme</b>, so its pages may look different (holiday colors, snow in the header…). The home screen always uses the standard look.</p>' +
     '<p>If a tournament has more than one division (e.g. Men’s Doubles and Mixed), the chips at the top switch between them. Most tabs can also show <b>All divisions</b> at once.</p>');
+  h += sec("Elimination brackets", '<p>Pick <b>Elimination</b> as a division\u2019s format, then a <b>Bracket type</b>:</p><ul class="hlplist">' +
+    '<li><b>Single elimination</b> \u2014 one loss and you\u2019re out. You can split a big field into several brackets.</li>' +
+    '<li><b>With consolation</b> \u2014 one loss ends your run in the main draw, but everyone who loses their first match plays on in a <b>consolation bracket</b> for a consolation champion. Everyone gets at least two matches.</li>' +
+    '<li><b>Double elimination</b> \u2014 nobody is out until they lose twice. A first loss drops you to the <b>losers bracket</b>; its champion meets the winners-bracket champion in the <b>final</b>. If the losers-bracket team wins that final, a <b>deciding match</b> follows (you can switch this off). Third place goes to the loser of the losers-bracket final.</li></ul>' +
+    '<p>Entries are seeded in list order, and byes go to the top seeds automatically when the field isn\u2019t 4, 8, 16\u2026 The Bracket tab shows each bracket as a list or a tree.</p>');
   h += sec("Tournament day: check-in, TV display, partners, DUPR", '<p><b>Check-in:</b> in the tournament\u2019s \u22ef menu (or the Now tab), tap <b>Check-in</b> and tick each player as they arrive. Search a name, or show only who\u2019s <b>not here yet</b>. Turn on <b>Players check in from their phone</b> and the Me tab gets an \u201cI\u2019m here\u201d button. Scorers can tick people in too.</p>' +
     '<p><b>TV display:</b> \u22ef menu \u2192 <b>TV display</b> opens a big-screen page for a clubhouse TV or laptop: each court\u2019s game, the next one, live scores and the latest results. It refreshes by itself; tap \u2715 to leave.</p>' +
     '<p><b>Looking for a partner:</b> on the Teams tab of a doubles division, players without a partner can post their name, a note and (if they want) a phone or email. Posts go away by themselves once that person registers; the poster or an organizer can remove one.</p>' +
@@ -1252,8 +1279,58 @@ function btCard(t, m, e, bc, inB) {
     '</' + tag + '>';
 }
 
+// Double elimination / consolation: the brackets as sections of columns.
+function dblSections(d) {
+  var part = function (list, label) {
+    var cols = {};
+    list.forEach(function (m) { (cols[m.col] = cols[m.col] || []).push(m); });
+    var rounds = Object.keys(cols).map(Number).sort(function (a, b) { return a - b; }).map(function (c) {
+      var ms = cols[c].filter(notBronze).sort(byNo);
+      return { title: (ms[0] || cols[c][0]).colTitle, matches: ms };
+    }).filter(function (r) { return r.matches.length; });
+    return rounds.length ? { label: label, rounds: rounds, bronze: list.filter(isBronze)[0] } : null;
+  };
+  return (d.mode === "double"
+    ? [part(d.main, "Winners bracket"), part(d.back, "Losers bracket"), part(d.final, "Final")]
+    : [part(d.main, "Main draw"), part(d.cons, "Consolation bracket")]).filter(Boolean);
+}
+function dblAwards(d) {
+  var h = '', p = function (n) { return d.places.filter(function (x) { return x.place === n; }).map(function (x) { return esc(x.name); }).join(' & '); };
+  if (d.champion) h += '<div class="award gold">Champion \u00b7 ' + esc(d.champion) + '</div>';
+  if (p(2)) h += '<div class="award">Second place \u00b7 ' + p(2) + '</div>';
+  if (p(3)) h += '<div class="award">Third place \u00b7 ' + p(3) + '</div>';
+  if (d.consChampion) h += '<div class="award">Consolation champion \u00b7 ' + esc(d.consChampion) + '</div>';
+  return h;
+}
+function tabDbl(t, e, v, view) {
+  var d = v.dbl, secs = dblSections(d);
+  var h = '';
+  if (!secs.length) return h + '<div class="empty">Not enough entries yet to build the bracket.</div><div class="pad"></div>';
+  secs.forEach(function (sec, si) {
+    h += '<div class="lbl rule"' + (si ? '' : ' style="margin-top:4px"') + '>' + esc(sec.label) + '</div>';
+    if (view === "tree") {
+      h += treeLayout(t, e, sec.rounds);
+      if (sec.bronze) h += '<div class="lbl rule">Third place</div><div class="btpos" style="position:relative;width:190px;height:78px">' + btCard(t, sec.bronze, null) + '</div>';
+      return;
+    }
+    sec.rounds.forEach(function (r) {
+      h += '<div class="lbl">' + esc(r.title) + '</div><div class="kowrap">' + r.matches.map(function (m) { return koCard(t, m, m.stage === "final" ? "fin" : null, e.teams); }).join('') + '</div>';
+    });
+    if (sec.bronze) h += '<div class="lbl">Third place</div><div class="kowrap">' + koCard(t, sec.bronze, null, e.teams) + '</div>';
+  });
+  h += dblAwards(d);
+  h += '<div class="empty small">' + (d.mode === "double"
+    ? 'Double elimination \u2014 nobody is out until they lose twice. A first loss drops you to the losers bracket.' + (e.deReset !== false ? ' If the losers-bracket team wins the final, a deciding match follows.' : '')
+    : 'Single elimination with consolation \u2014 everyone who loses their first match plays on in the consolation bracket.') + ' Byes go to the top seeds.</div><div class="pad"></div>';
+  return h;
+}
 function tabElim(t, e, v) {
   var view = S.elimView === "tree" ? "tree" : "list";
+  if (v.dbl) {
+    return '<div class="bar"><h2>Bracket</h2><div class="meta">' + (v.dbl.mode === "double" ? 'Double elimination' : 'With consolation') + '</div></div>' +
+      '<div class="gfilter"><button class="gfb' + (view === "list" ? " on" : "") + '" data-act="elimview" data-val="list">List view</button>' +
+      '<button class="gfb' + (view === "tree" ? " on" : "") + '" data-act="elimview" data-val="tree">Tree view</button></div>' + tabDbl(t, e, v, view);
+  }
   var h = '<div class="bar"><h2>Bracket</h2><div class="meta">' + (v.elim.length > 1 ? v.elim.length + ' brackets' : 'Single elimination') + '</div></div>';
   h += '<div class="gfilter"><button class="gfb' + (view === "list" ? " on" : "") + '" data-act="elimview" data-val="list">List view</button>' +
     '<button class="gfb' + (view === "tree" ? " on" : "") + '" data-act="elimview" data-val="tree">Tree view</button></div>';
@@ -1619,7 +1696,7 @@ function tabInfo(t, e, v) {
     h += '<div class="erow' + (x.id === e.id && evs.length < 2 ? ' on' : '') + '"><div><div class="en">' + esc(typeName(x.eventTypeId)) + '</div>' +
       '<div class="ed">' + esc(when(x)) + '</div>' +
       '<div class="ed">' + (x.teams || []).length + (evSingle(x) ? ' players' : ' teams') + ' · ' + x.poolCount + (x.format === "elim" ? ' bracket' : ' pool') + (x.poolCount > 1 ? 's' : '') +
-      ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? 'single elimination' : x.crossClub ? 'club vs. club' + (TModel.poolRepeat(x) > 1 ? ', every opponent twice' : '') : ((TModel.poolRepeat(x) > 1 ? 'round robin ' + repeatWord(TModel.poolRepeat(x)) + ' · ' : '') + (x.knockout ? 'knockout' : 'pool play only'))) +
+      ' · ' + (x.format === "mixer" ? 'individual round robin' : x.format === "elim" ? (x.elimType === "double" ? 'double elimination' : x.elimType === "cons" ? 'single elimination with consolation' : 'single elimination') : x.crossClub ? 'club vs. club' + (TModel.poolRepeat(x) > 1 ? ', every opponent twice' : '') : ((TModel.poolRepeat(x) > 1 ? 'round robin ' + repeatWord(TModel.poolRepeat(x)) + ' · ' : '') + (x.knockout ? 'knockout' : 'pool play only'))) +
       (x.regOpen !== false && !t.locked ? ' · <b style="color:var(--green)">entries open</b>' : '') + '</div></div>' +
       '<div class="ep">' + xv.done.length + '/' + xv.scheduled + '</div></div>';
   });
@@ -1631,6 +1708,8 @@ function tabInfo(t, e, v) {
     (e.teams || []).length + ' ' + (single ? 'players' : 'teams') +
     (e.format === "mixer"
       ? ' playing individually over ' + (e.mixRounds || 6) + ' rounds: ' + (e.mixGames || 5) + ' games each, partners and opponents drawn at random every round.'
+      : e.format === "elim" && v.dbl
+      ? ' in one bracket. ' + (v.dbl.mode === "double" ? 'Double elimination \u2014 nobody is out until they lose twice; the losers-bracket champion meets the winners-bracket champion in the final' + (e.deReset !== false ? ', with a deciding match if the losers-bracket side wins it' : '') : 'Single elimination with consolation \u2014 everyone who loses their first match plays on in a consolation bracket') + '.'
       : e.format === "elim"
       ? (v.elim.length > 1 ? ' across ' + v.elim.length + ' brackets' : ' in a single bracket') + '. Single elimination — one loss and you\u2019re out: ' + v.scheduled + ' matches to a champion' + (v.elim.length > 1 ? ' per bracket' : '') + '.'
       : (v.tables.length > 1 ? ' in ' + v.tables.length + ' pools (' + counts.join(', ') + ')' : ' in a single pool') +

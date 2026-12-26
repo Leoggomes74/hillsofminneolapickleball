@@ -460,3 +460,11 @@ Without either, comments still post — no email is sent.
 
 - In an inter-club tournament, a division's format can be **Club vs. club** (a Format button next to Pool play; stored as pool play with `event.crossClub`). The division is one group (`poolCount` 1), and teams only meet teams of other clubs. With two clubs, every round pairs each team of the smaller club with a rotating opponent from the other (`crossRounds` in app-core.js), so each team plays once per round; with three or more clubs, rounds are packed greedily. "Times to play each opponent" (1\u00d7 or 2\u00d7) repeats it with sides swapped. An optional knockout uses the single table.
 - Teams without a club play everyone. Elimination and individual round robin ignore the setting. Club scoring (Clubs tab) works as before; for a pure club match use 0 points for placings and 1 per win.
+
+## Elimination: single, with consolation, double
+
+- The Elimination format (button renamed from "Single elimination") has a **Bracket type**: `event.elimType` = `single` (default, unchanged, can still use several brackets), `cons` or `double` (both one bracket, `poolCount` 1).
+- `elimTwoWay` in app-core.js builds both new types. Entries are seeded in list order; byes go to the top seeds and pass automatically. Each game has a section (`sec`: main/back/final/cons) and column (`col`) for the Bracket tab.
+  - **double**: winners bracket, losers bracket (losers of each winners round drop in, alternating order to avoid quick rematches), and a final between the two champions; with `deReset` (default on) a deciding match `GF2` is added when the losers-bracket team wins `GF`. Places: final winner, final loser, loser of the losers-bracket final. 2n−2 games (+1).
+  - **cons**: an ordinary single-elimination main draw (optional third-place game) plus a consolation bracket of everyone's first loss (a team with a round-1 bye: its round-2 loss).
+- Single elimination now passes automatic byes too (before, top seeds sat against "To be decided" unless a bye was given by hand).

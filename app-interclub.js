@@ -184,6 +184,7 @@ function icPlaces(e, v) {
     return v.mix.table.slice(0, 4).map(function (r, i) { return { name: r.player, place: i + 1 }; });
   }
   if (e.format === "elim") {
+    if (v.dbl) return v.dbl.places.slice();
     if (v.combined && v.combined.matches && v.combined.matches.length) return icPlacesFrom(v.combined.matches);
     var out = [];
     (v.elim || []).forEach(function (b) { out = out.concat(icPlacesFrom(b.matches || [])); });
